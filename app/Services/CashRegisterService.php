@@ -5,8 +5,14 @@ namespace App\Services;
 use App\Enums\CashRegisterStatus;
 use App\Models\CashRegister;
 use App\Models\CashRegisterSession;
+use App\Models\CashRegisterTransfer;
+use App\Models\Transaction;
+use App\Models\User;
+use App\Models\UserEstablishment;
+use App\Notifications\CashRegisterTransferNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 class CashRegisterService
@@ -267,7 +273,7 @@ class CashRegisterService
      *
      * @throws ValidationException
      */
-    public function close(CashRegister $cashRegister, string $secretKey, ?int $userId, ?string $closingNote = null): array
+    public function close(CashRegister $cashRegister, string $secretKey, ?int $userId): array
     {
         if (!$cashRegister->is_active) {
             throw ValidationException::withMessages([
@@ -290,17 +296,31 @@ class CashRegisterService
         }
 
         $now = now();
+        $transfer = null;
+        $transaction = null;
 
-        $session = DB::transaction(function () use ($cashRegister, $userId, $now, $closingNote) {
-            $activeSession = CashRegisterSession::where('cash_register_uuid', $cashRegister->uuid)
+        $session = DB::transaction(function () use ($cashRegister, $userId, $now, &$transfer, &$transaction) {
+            $lockedRegister = CashRegister::where('uuid', $cashRegister->uuid)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $currentStatus = $this->resolveStatus($lockedRegister);
+            if ($currentStatus === CashRegisterStatus::CLOSED) {
+                throw ValidationException::withMessages([
+                    'status' => ['Cette caisse est déjà fermée.'],
+                ]);
+            }
+
+            $activeSession = CashRegisterSession::where('cash_register_uuid', $lockedRegister->uuid)
                 ->whereIn('status', [
                     CashRegisterStatus::OPEN->value,
                     CashRegisterStatus::PAUSED->value,
                 ])
                 ->latest('opened_at')
+                ->lockForUpdate()
                 ->first();
 
-            $balance = (float) ($cashRegister->current_balance ?? 0);
+            $balance = (float) ($lockedRegister->current_balance ?? 0);
 
             if ($activeSession) {
                 $activeSession->update([
@@ -309,15 +329,55 @@ class CashRegisterService
                     'closing_balance'        => $balance,
                     'difference'             => 0,
                     'closed_at'              => $now,
-                    'closing_note'           => $closingNote,
                     'closed_by'              => $userId,
                     'updated_by'             => $userId,
                 ]);
             }
 
-            $cashRegister->update([
-                'status'     => CashRegisterStatus::CLOSED,
-                'updated_by' => $userId,
+            if ($balance > 0) {
+                $transfer = CashRegisterTransfer::create([
+                    'establishment_uuid'         => $lockedRegister->establishment_uuid,
+                    'cash_register_uuid'         => $lockedRegister->uuid,
+                    'cash_register_session_uuid' => $activeSession?->uuid,
+                    'amount'                     => $balance,
+                    'status'                     => 'pending',
+                    'user_id'                    => $activeSession?->user_id ?? $lockedRegister->user_id ?? $userId,
+                    'created_by'                 => $userId,
+                    'updated_by'                 => $userId,
+                ]);
+
+                $transaction = Transaction::create([
+                    'type'                    => 'transfer',
+                    'label'                   => "Transfert de fonds ({$transfer->code}) - Caisse {$lockedRegister->name}",
+                    'regulation_methods_uuid' => $lockedRegister->regulation_methods_uuid ?? $activeSession?->regulation_methods_uuid ?? null,
+                    'establishment_uuid'      => $lockedRegister->establishment_uuid,
+                    'user_id'                 => $activeSession?->user_id ?? $lockedRegister->user_id ?? $userId,
+                    'created_by'              => $userId,
+                    'updated_by'              => $userId,
+                    'amount'                  => $balance,
+                    'transaction_date'        => $now,
+                    'status'                  => 'pending',
+                    'transactionable_type'    => CashRegisterTransfer::class,
+                    'transactionable_id'      => $transfer->uuid,
+                ]);
+
+                $users = User::whereIn(
+                    'id',
+                    UserEstablishment::where('establishment_uuid', $lockedRegister->establishment_uuid)->select('user_id')
+                )->get();
+
+                if ($users->isNotEmpty()) {
+                    $amountFormatted = number_format($balance, 2, ',', ' ');
+                    $message = "Nouveau transfert de fonds ({$transfer->code}) d'un montant de {$amountFormatted} depuis la caisse {$lockedRegister->name}.";
+
+                    Notification::send($users, new CashRegisterTransferNotification($message, $transfer));
+                }
+            }
+
+            $lockedRegister->update([
+                'current_balance' => 0,
+                'status'          => CashRegisterStatus::CLOSED,
+                'updated_by'      => $userId,
             ]);
 
             return $activeSession?->fresh();
@@ -326,6 +386,8 @@ class CashRegisterService
         return [
             'cash_register' => $cashRegister->fresh(['establishment', 'user']),
             'session'       => $session,
+            'transfer'      => $transfer?->fresh(['user']),
+            'transaction'   => $transaction?->fresh(),
         ];
     }
 

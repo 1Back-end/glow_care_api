@@ -560,8 +560,7 @@ class CashRegisterController extends Controller
     public function close(Request $request, string $uuid): JsonResponse
     {
         $validated = $request->validate([
-            'secret_key'   => ['required', 'string'],
-            'closing_note' => ['nullable', 'string', 'max:1000'],
+            'secret_key' => ['required', 'string'],
         ]);
 
         $cashRegister = CashRegister::where('uuid', $uuid)->firstOrFail();
@@ -570,8 +569,7 @@ class CashRegisterController extends Controller
             $data = $this->cashRegisterService->close(
                 $cashRegister,
                 $validated['secret_key'],
-                auth()->id(),
-                $validated['closing_note'] ?? null
+                auth()->id()
             );
 
             return response()->json([

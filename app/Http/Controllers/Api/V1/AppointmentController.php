@@ -19,6 +19,7 @@ use App\Services\UserAuthorizationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
@@ -413,52 +414,116 @@ class AppointmentController extends Controller
         ], 200);
     }
 
+    /**
+     * @param Request $request
+     * @param string $uuid
+     * @return JsonResponse
+     *
+     * @permission AppointmentController::checkReminders
+     * @permission_desc Relancer un client par WhatsApp et notifier sur un rendez-vous
+     */
     public function checkReminders(Request $request)
     {
-        $minutes = (int) $request->input('minutes', 30);
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $appointmentUuid = $request->input('appointment_uuid');
 
-        $now = Carbon::now();
-        $windowStart = $now->copy();
-        $windowEnd = $now->copy()->addMinutes($minutes);
+        if (!$appointmentUuid) {
+            return response()->json([
+                'status'       => false,
+                'message'      => 'Veuillez sélectionner un rendez-vous à relancer.',
+                'sent_count'   => 0,
+                'whatsapp_url' => null,
+            ], 422);
+        }
 
-        $appointments = Appointment::with(['client:uuid,full_name', 'prestation:uuid,name'])
+        $tz = config('app.timezone', 'Africa/Douala');
+
+        $appointment = Appointment::with([
+            'client:uuid,full_name,phone,second_phone,is_watsapp',
+            'prestation:uuid,name',
+            'establishment:uuid,name',
+        ])
             ->when($establishmentUuid, fn ($q) => $q->where('establishment_uuid', $establishmentUuid))
-            ->whereBetween('date_rdv', [$windowStart, $windowEnd])
-            ->whereNull('reminder_sent_at')
-            ->get();
+            ->where('uuid', $appointmentUuid)
+            ->firstOrFail();
 
-        $sentCount = 0;
+        if (!$appointment->establishment_uuid) {
+            return response()->json([
+                'status'       => false,
+                'message'      => 'Établissement manquant sur ce rendez-vous.',
+                'sent_count'   => 0,
+                'whatsapp_url' => null,
+            ], 422);
+        }
 
-        foreach ($appointments as $appointment) {
-            if (!$appointment->establishment_uuid) {
-                continue;
+        $users = User::whereIn(
+            'id',
+            UserEstablishment::where('establishment_uuid', $appointment->establishment_uuid)->select('user_id')
+        )->get();
+
+        if ($users->isEmpty()) {
+            return response()->json([
+                'status'       => false,
+                'message'      => 'Aucun utilisateur lié à cet établissement.',
+                'sent_count'   => 0,
+                'whatsapp_url' => null,
+            ], 422);
+        }
+
+        $result = DB::transaction(function () use ($appointment, $users, $tz) {
+            $fresh = Appointment::where('uuid', $appointment->uuid)->lockForUpdate()->first();
+
+            if (!$fresh) {
+                return null;
             }
 
-            $users = User::whereIn(
-                'id',
-                UserEstablishment::where('establishment_uuid', $appointment->establishment_uuid)->select('user_id')
-            )->get();
-
-            if ($users->isEmpty()) {
-                continue;
-            }
-
-            $clientName = $appointment->client?->full_name ?? 'Client';
+            $clientName = trim((string) ($appointment->client?->full_name ?? '')) ?: 'Client';
             $prestationName = $appointment->prestation?->name ? " ({$appointment->prestation->name})" : '';
-            $heureRdv = Carbon::parse($appointment->date_rdv)->format('H:i');
+            $heureRdv = Carbon::parse($appointment->date_rdv, $tz)->format('H:i');
             $message = "Rappel : rendez-vous avec {$clientName}{$prestationName} prévu à {$heureRdv}.";
 
             Notification::send($users, new AppointmentReminderNotification($message, $appointment));
 
-            $appointment->update(['reminder_sent_at' => now()]);
-            $sentCount++;
-        }
+            $sentAt = Carbon::now($tz);
+            $fresh->update(['reminder_sent_at' => $sentAt]);
+
+            $rawPhone = $appointment->client?->phone ?: $appointment->client?->second_phone;
+            $waLink = null;
+
+            if ($rawPhone) {
+                $digits = preg_replace('/\D+/', '', $rawPhone);
+                $dateRdv = Carbon::parse($appointment->date_rdv, $tz);
+                $jourLabel = $dateRdv->isToday()
+                    ? "Aujourd'hui"
+                    : ($dateRdv->isTomorrow() ? 'Demain' : 'le ' . $dateRdv->format('d/m/Y'));
+                $heureLabel = $dateRdv->format('H\hi');
+                $prestationLabel = $appointment->prestation?->name ? " *{$appointment->prestation->name}*" : '';
+                $etablissementLabel = trim((string) ($appointment->establishment?->name ?? ''));
+                $chezEtablissement = $etablissementLabel !== '' ? " chez *{$etablissementLabel}*" : '';
+                $signature = $etablissementLabel !== '' ? "L'équipe {$etablissementLabel}" : "L'équipe";
+
+                $waMessage = "Bonjour {$clientName},\n\n"
+                    . "Nous vous rappelons votre rendez-vous{$prestationLabel} prévu *{$jourLabel}* à *{$heureLabel}*{$chezEtablissement}.\n\n"
+                    . "Merci de nous confirmer votre disponibilité par retour de message. En cas d'empêchement, n'hésitez pas à nous prévenir afin que nous puissions vous proposer un autre créneau.\n\n"
+                    . "Cordialement,\n"
+                    . $signature;
+
+                $waLink = 'https://wa.me/' . $digits . '?text=' . rawurlencode($waMessage);
+            }
+
+            return [
+                'whatsapp_url'     => $waLink,
+                'message'          => $message,
+                'reminder_sent_at' => $sentAt->toDateTimeString(),
+            ];
+        });
 
         return response()->json([
-            'status'     => true,
-            'message'    => 'Rappels vérifiés et envoyés.',
-            'sent_count' => $sentCount,
+            'status'           => true,
+            'message'          => 'Relance effectuée.',
+            'sent_count'       => $result ? 1 : 0,
+            'whatsapp_url'     => $result['whatsapp_url'] ?? null,
+            'reminder_sent_at' => $result['reminder_sent_at'] ?? null,
         ]);
     }
 

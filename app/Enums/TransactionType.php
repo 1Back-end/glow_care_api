@@ -6,12 +6,14 @@ enum TransactionType: string
 {
     case INCOME = 'income';
     case EXPENSE = 'expense';
+    case TRANSFER = 'transfer';
 
     public function label(): string
     {
         return match ($this) {
             self::INCOME => 'Entrée',
             self::EXPENSE => 'Sortie',
+            self::TRANSFER => 'Transfert',
         };
     }
 
@@ -20,6 +22,7 @@ enum TransactionType: string
         return match ($this) {
             self::INCOME => 'success',
             self::EXPENSE => 'danger',
+            self::TRANSFER => 'primary',
         };
     }
 
@@ -28,6 +31,7 @@ enum TransactionType: string
         return match ($this) {
             self::INCOME => 'bi-arrow-down-short',
             self::EXPENSE => 'bi-arrow-up-short',
+            self::TRANSFER => 'bi-arrow-left-right',
         };
     }
 

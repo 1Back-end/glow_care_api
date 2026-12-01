@@ -21,6 +21,10 @@ class ExtractPermissions extends Command
             'description' => 'Afficher les actions de validation, rejet des demandes d\'abonnement.',
             'category' => 'Permissions supplémentaires',
         ],
+        'use_dashboard_quick_actions' => [
+            'description' => 'Afficher et utiliser les actions rapides du tableau de bord.',
+            'category' => 'Permissions supplémentaires',
+        ],
     ];
 
     public function handle(): void
