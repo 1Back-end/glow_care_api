@@ -30,7 +30,7 @@ class RegulationMethodController extends Controller
      *
      * @permission RegulationMethodController::index
      * @code BAR, RESTAURANT
-     * @permission_desc Afficher la liste des modes de règlement
+     * @permission_desc Afficher la liste des modes de règlements
      */
     public function index()
     {
