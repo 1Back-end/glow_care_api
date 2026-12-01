@@ -13,6 +13,7 @@ use App\Models\UserEstablishment;
 use App\Notifications\AppointmentNotification;
 use App\Notifications\AppointmentNotificationCancel;
 use App\Notifications\AppointmentNotificationValidate;
+use App\Notifications\AppointmentReminderNotification;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Illuminate\Http\JsonResponse;
@@ -410,6 +411,55 @@ class AppointmentController extends Controller
             'message' => 'Rendez-vous validé avec succès.',
             'data'    => $appointment
         ], 200);
+    }
+
+    public function checkReminders(Request $request)
+    {
+        $minutes = (int) $request->input('minutes', 30);
+        $establishmentUuid = $request->header('X-Establishment-Uuid');
+
+        $now = Carbon::now();
+        $windowStart = $now->copy();
+        $windowEnd = $now->copy()->addMinutes($minutes);
+
+        $appointments = Appointment::with(['client:uuid,full_name', 'prestation:uuid,name'])
+            ->when($establishmentUuid, fn ($q) => $q->where('establishment_uuid', $establishmentUuid))
+            ->whereBetween('date_rdv', [$windowStart, $windowEnd])
+            ->whereNull('reminder_sent_at')
+            ->get();
+
+        $sentCount = 0;
+
+        foreach ($appointments as $appointment) {
+            if (!$appointment->establishment_uuid) {
+                continue;
+            }
+
+            $users = User::whereIn(
+                'id',
+                UserEstablishment::where('establishment_uuid', $appointment->establishment_uuid)->select('user_id')
+            )->get();
+
+            if ($users->isEmpty()) {
+                continue;
+            }
+
+            $clientName = $appointment->client?->full_name ?? 'Client';
+            $prestationName = $appointment->prestation?->name ? " ({$appointment->prestation->name})" : '';
+            $heureRdv = Carbon::parse($appointment->date_rdv)->format('H:i');
+            $message = "Rappel : rendez-vous avec {$clientName}{$prestationName} prévu à {$heureRdv}.";
+
+            Notification::send($users, new AppointmentReminderNotification($message, $appointment));
+
+            $appointment->update(['reminder_sent_at' => now()]);
+            $sentCount++;
+        }
+
+        return response()->json([
+            'status'     => true,
+            'message'    => 'Rappels vérifiés et envoyés.',
+            'sent_count' => $sentCount,
+        ]);
     }
 
 }

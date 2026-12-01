@@ -34,7 +34,8 @@ class Appointment extends Model
         'rejected_by',
         'rejected_at',
         'validated_by',
-        'validated_at'
+        'validated_at',
+        'reminder_sent_at'
     ];
 
     protected $casts = [

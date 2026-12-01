@@ -13,3 +13,4 @@ Route::get('/dashboard/getCashRegisterStats', [\App\Http\Controllers\Api\V1\Dash
 Route::get('/dashboard/payments-by-regulation-method', [\App\Http\Controllers\Api\V1\DashboardStatisticsController::class, 'getPaymentsByRegulationMethod']);
 Route::get('/dashboard/transactions/period', [\App\Http\Controllers\Api\V1\DashboardStatisticsController::class, 'byPeriod']);
 Route::get('/dashboard/transactions/today-count', [\App\Http\Controllers\Api\V1\DashboardStatisticsController::class, 'todayTransactionsCount']);
+Route::get('/dashboard/cash-registers/open-today', [\App\Http\Controllers\Api\V1\DashboardStatisticsController::class, 'openToday']);

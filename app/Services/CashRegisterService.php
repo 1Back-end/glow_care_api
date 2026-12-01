@@ -328,4 +328,215 @@ class CashRegisterService
             'session'       => $session,
         ];
     }
+
+    /**
+     * Incrémente le solde de la caisse et de sa session active du jour.
+     * Refuse toute opération si la caisse ou la session est en pause, fermée ou d'un autre jour.
+     *
+     * @throws ValidationException
+     */
+    public function incrementBalance(CashRegister $cashRegister, float $amount, ?int $userId = null): array
+    {
+        $registerStatus = $this->resolveStatus($cashRegister);
+
+        if ($registerStatus === CashRegisterStatus::PAUSED) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La caisse est en pause et ne peut pas encaisser d\'argent. Veuillez la reprendre.'],
+            ]);
+        }
+
+        if ($registerStatus !== CashRegisterStatus::OPEN) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La caisse n\'est pas ouverte et ne peut pas encaisser d\'argent.'],
+            ]);
+        }
+
+        $activeSession = CashRegisterSession::where('cash_register_uuid', $cashRegister->uuid)
+            ->whereIn('status', [
+                CashRegisterStatus::OPEN->value,
+                CashRegisterStatus::PAUSED->value,
+            ])
+            ->latest('opened_at')
+            ->first();
+
+        if ($activeSession && $activeSession->opened_at && !$activeSession->opened_at->isToday()) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La session active de cette caisse date d\'un jour précédent. Veuillez la clôturer et ouvrir une session du jour.'],
+            ]);
+        }
+
+        $sessionStatus = $activeSession?->status instanceof CashRegisterStatus
+            ? $activeSession->status
+            : CashRegisterStatus::tryFrom(strtolower(trim((string) ($activeSession?->status ?? ''))));
+
+        if ($sessionStatus === CashRegisterStatus::PAUSED) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La session de caisse est en pause et ne peut pas encaisser d\'argent.'],
+            ]);
+        }
+
+        if ($amount <= 0) {
+            return [
+                'cash_register' => $cashRegister->fresh(['establishment', 'user']),
+                'session'       => $activeSession,
+            ];
+        }
+
+        $updatedSession = DB::transaction(function () use ($cashRegister, $amount, $userId) {
+            $lockedRegister = CashRegister::where('uuid', $cashRegister->uuid)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($this->resolveStatus($lockedRegister) !== CashRegisterStatus::OPEN) {
+                throw ValidationException::withMessages([
+                    'cash_register' => ['La caisse n\'est pas ouverte et ne peut pas encaisser d\'argent.'],
+                ]);
+            }
+
+            $lockedRegister->increment('current_balance', $amount);
+
+            if ($userId !== null) {
+                $lockedRegister->update(['updated_by' => $userId]);
+            }
+
+            $session = CashRegisterSession::where('cash_register_uuid', $lockedRegister->uuid)
+                ->whereDate('opened_at', today())
+                ->where('status', CashRegisterStatus::OPEN->value)
+                ->latest('opened_at')
+                ->lockForUpdate()
+                ->first();
+
+            if ($session) {
+                $baseExpected = (float) ($session->expected_closing_balance ?? $session->opening_balance ?? 0);
+                $sessionUpdates = [
+                    'expected_closing_balance' => $baseExpected + $amount,
+                ];
+                if ($userId !== null) {
+                    $sessionUpdates['updated_by'] = $userId;
+                }
+                $session->update($sessionUpdates);
+            }
+
+            return $session?->fresh();
+        });
+
+        return [
+            'cash_register' => $cashRegister->fresh(['establishment', 'user']),
+            'session'       => $updatedSession,
+        ];
+    }
+
+
+    /**
+     * Décrémente le solde de la caisse et de sa session active du jour.
+     * Refuse toute opération si la caisse ou la session est en pause, fermée ou d'un autre jour.
+     *
+     * @throws ValidationException
+     */
+    public function decrementBalance(
+        CashRegister $cashRegister,
+        float $amount,
+        ?int $userId = null,
+        bool $allowNegativeBalance = false
+    ): array {
+        $registerStatus = $this->resolveStatus($cashRegister);
+
+        if ($registerStatus === CashRegisterStatus::PAUSED) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La caisse est en pause et ne peut pas effectuer d\'opération. Veuillez la reprendre.'],
+            ]);
+        }
+
+        if ($registerStatus !== CashRegisterStatus::OPEN) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La caisse n\'est pas ouverte et ne peut pas effectuer d\'opération.'],
+            ]);
+        }
+
+        $activeSession = CashRegisterSession::where('cash_register_uuid', $cashRegister->uuid)
+            ->whereIn('status', [
+                CashRegisterStatus::OPEN->value,
+                CashRegisterStatus::PAUSED->value,
+            ])
+            ->latest('opened_at')
+            ->first();
+
+        if ($activeSession && $activeSession->opened_at && !$activeSession->opened_at->isToday()) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La session active de cette caisse date d\'un jour précédent. Veuillez la clôturer et ouvrir une session du jour.'],
+            ]);
+        }
+
+        $sessionStatus = $activeSession?->status instanceof CashRegisterStatus
+            ? $activeSession->status
+            : CashRegisterStatus::tryFrom(strtolower(trim((string) ($activeSession?->status ?? ''))));
+
+        if ($sessionStatus === CashRegisterStatus::PAUSED) {
+            throw ValidationException::withMessages([
+                'cash_register' => ['La session de caisse est en pause et ne peut pas effectuer d\'opération.'],
+            ]);
+        }
+
+        if ($amount <= 0) {
+            return [
+                'cash_register' => $cashRegister->fresh(['establishment', 'user']),
+                'session'       => $activeSession,
+            ];
+        }
+
+        $updatedSession = DB::transaction(function () use ($cashRegister, $amount, $userId, $allowNegativeBalance) {
+            $lockedRegister = CashRegister::where('uuid', $cashRegister->uuid)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($this->resolveStatus($lockedRegister) !== CashRegisterStatus::OPEN) {
+                throw ValidationException::withMessages([
+                    'cash_register' => ['La caisse n\'est pas ouverte et ne peut pas effectuer d\'opération.'],
+                ]);
+            }
+
+            $currentBalance = (float) ($lockedRegister->current_balance ?? 0);
+
+            if (!$allowNegativeBalance && $currentBalance < $amount) {
+                throw ValidationException::withMessages([
+                    'cash_register' => ['Le solde de la caisse est insuffisant pour effectuer ce décaissement.'],
+                ]);
+            }
+
+            $lockedRegister->decrement('current_balance', $amount);
+
+            if ($userId !== null) {
+                $lockedRegister->update(['updated_by' => $userId]);
+            }
+
+            $session = CashRegisterSession::where('cash_register_uuid', $lockedRegister->uuid)
+                ->whereDate('opened_at', today())
+                ->where('status', CashRegisterStatus::OPEN->value)
+                ->latest('opened_at')
+                ->lockForUpdate()
+                ->first();
+
+            if ($session) {
+                $baseExpected = (float) ($session->expected_closing_balance ?? $session->opening_balance ?? 0);
+                $nextExpected = $allowNegativeBalance
+                    ? ($baseExpected - $amount)
+                    : max(0, $baseExpected - $amount);
+
+                $sessionUpdates = [
+                    'expected_closing_balance' => $nextExpected,
+                ];
+                if ($userId !== null) {
+                    $sessionUpdates['updated_by'] = $userId;
+                }
+                $session->update($sessionUpdates);
+            }
+
+            return $session?->fresh();
+        });
+
+        return [
+            'cash_register' => $cashRegister->fresh(['establishment', 'user']),
+            'session'       => $updatedSession,
+        ];
+    }
 }

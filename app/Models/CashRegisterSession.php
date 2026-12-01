@@ -48,6 +48,7 @@ class CashRegisterSession extends Model
     protected function casts(): array
     {
         return [
+            'status' => \App\Enums\CashRegisterStatus::class,
             'opening_balance' => 'decimal:2',
             'expected_closing_balance' => 'decimal:2',
             'closing_balance' => 'decimal:2',

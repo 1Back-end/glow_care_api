@@ -431,7 +431,6 @@ class CashRegisterController extends Controller
         if (!$cashRegister) {
             return response()->json([
                 'status'  => false,
-                'message' => 'Aucune caisse trouvée pour cet utilisateur dans cet établissement.',
                 'data'    => null,
             ], 404);
         }
@@ -462,14 +461,6 @@ class CashRegisterController extends Controller
         ]);
     }
 
-    private function isValidSecretKey(CashRegister $cashRegister, string $secretKey): bool
-    {
-        $hashedKey = (string) $cashRegister->makeVisible('secret_key')->secret_key;
-        if ($hashedKey === '') {
-            return false;
-        }
-        return Hash::check($secretKey, $hashedKey);
-    }
     /**
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse

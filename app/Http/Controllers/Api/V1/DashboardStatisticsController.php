@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\AppointmentStatus;
+use App\Enums\CashRegisterStatus;
 use App\Enums\StateFacture;
 use App\Enums\TransactionStatus;
 use App\Enums\TransactionType;
@@ -669,7 +670,7 @@ class DashboardStatisticsController extends Controller
                 'transactionable',
             ])
             ->orderByDesc('transaction_date')
-            ->limit(20)
+            ->limit(25)
             ->get();
 
         return response()->json([
@@ -720,5 +721,74 @@ class DashboardStatisticsController extends Controller
             'total'   => $total,
             'label'   => $targetDate->isToday() ? "aujourd'hui" : $targetDate->format('d/m/Y'),
         ], 200);
+    }
+
+    /**
+     * @param Request $request
+     * @return JsonResponse
+     *
+     * @permission DashboardStatisticsController::openToday
+     * @permission_desc Afficher la liste des caisses ouvertes du jour
+     */
+    public function openToday(Request $request): JsonResponse
+    {
+        $establishmentUuid = $request->input('establishment_uuid');
+
+        $activeStatuses = [
+            CashRegisterStatus::OPEN->value,
+            CashRegisterStatus::PAUSED->value,
+        ];
+
+        $registers = CashRegister::query()
+            ->when($establishmentUuid, fn ($q) => $q->where('establishment_uuid', $establishmentUuid))
+            ->whereHas('sessions', function ($query) use ($activeStatuses) {
+                $query->whereDate('opened_at', today())
+                    ->whereIn('status', $activeStatuses);
+            })
+            ->with([
+                'user:id,nom_utilisateur',
+                'sessions' => function ($query) use ($activeStatuses) {
+                    $query->whereDate('opened_at', today())
+                        ->whereIn('status', $activeStatuses)
+                        ->latest('opened_at')
+                        ->with(['user:id,nom_utilisateur', 'opener:id,nom_utilisateur']);
+                },
+            ])
+            ->get();
+
+        $data = $registers->map(function (CashRegister $register) {
+            $session = $register->sessions->first();
+            $sessionUser = $session?->user ?? $session?->opener ?? $register->user;
+
+            $statusEnum = $session?->status instanceof CashRegisterStatus
+                ? $session->status
+                : (CashRegisterStatus::tryFrom((string) ($session?->status ?? $register->status?->value ?? $register->status))
+                    ?? CashRegisterStatus::CLOSED);
+
+            $balance = $session?->expected_closing_balance
+                ?? $session?->opening_balance
+                ?? $register->current_balance;
+
+            return [
+                'uuid' => $register->uuid,
+                'code' => $register->code,
+                'session_uuid' => $session?->uuid,
+                'session_code' => $session?->code,
+                'name' => $register->name,
+                'user' => $sessionUser ? [
+                    'id' => $sessionUser->id,
+                    'name' => $sessionUser->nom_utilisateur,
+                ] : null,
+                'opened_at' => $session?->opened_at?->format('H:i:s'),
+                'opened_at_full' => $session?->opened_at?->toIso8601String(),
+                'balance' => $balance,
+                'status' => $statusEnum->value,
+                'state' => $statusEnum->label(),
+            ];
+        });
+
+        return response()->json([
+            'data' => $data->values(),
+        ]);
     }
 }

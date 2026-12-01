@@ -18,7 +18,10 @@ use App\Models\InvoicesFacture;
 use App\Models\Payment;
 use App\Models\RegulationMethod;
 use App\Models\Transaction;
+use App\Models\User;
 use App\Models\UserEstablishment;
+use App\Notifications\InvoiceNotification;
+use App\Notifications\PaymentNotification;
 use App\Services\CashRegisterService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
@@ -27,6 +30,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -163,7 +167,9 @@ class InvoiceController extends Controller
         }
 
         try {
-            return DB::transaction(function () use ($validated, $user, $establishmentUuid, $cashRegister) {
+            $createdInvoice = null;
+
+            $response = DB::transaction(function () use ($validated, $user, $establishmentUuid, $cashRegister, &$createdInvoice) {
 
                 $stateFacture = $validated['regulated'] ?? StateFacture::CREATE->value;
 
@@ -185,17 +191,17 @@ class InvoiceController extends Controller
                 $regulationMethodUuid = $validated['regulation_methods_uuid'] ?? null;
 
                 Transaction::create([
-                    'type'                   => TransactionType::INCOME->value,
-                    'label'                  => 'Facture ' . ($invoice->code ?? $invoice->uuid),
-                    'regulation_methods_uuid'=> $regulationMethodUuid,
-                    'establishment_uuid'     => $establishmentUuid,
-                    'user_id'                => $user->id,
-                    'created_by'             => $user->id,
-                    'amount'                 => $transactionAmount,
-                    'transaction_date'       => now(),
+                    'type'                    => TransactionType::INCOME->value,
+                    'label'                   => 'Facture ' . ($invoice->code ?? $invoice->uuid),
+                    'regulation_methods_uuid' => $regulationMethodUuid,
+                    'establishment_uuid'      => $establishmentUuid,
+                    'user_id'                 => $user->id,
+                    'created_by'              => $user->id,
+                    'amount'                  => $transactionAmount,
+                    'transaction_date'        => now(),
                     'status'                  => TransactionStatus::PENDING->value,
-                    'transactionable_type'   => $invoice->getMorphClass(),
-                    'transactionable_id'     => $invoice->uuid,
+                    'transactionable_type'    => $invoice->getMorphClass(),
+                    'transactionable_id'      => $invoice->uuid,
                 ]);
 
                 foreach ($validated['items'] as $index => $itemData) {
@@ -258,6 +264,7 @@ class InvoiceController extends Controller
                 ]);
 
                 $invoice->load('medias');
+                $createdInvoice = $invoice;
 
                 return response()->json([
                     'success' => true,
@@ -265,6 +272,24 @@ class InvoiceController extends Controller
                     'data'    => $invoice,
                 ], 201);
             });
+
+            $targetEstablishmentUuid = $createdInvoice?->establishment_uuid ?? $establishmentUuid;
+
+            if ($createdInvoice && $targetEstablishmentUuid) {
+                $users = User::whereIn(
+                    'id',
+                    UserEstablishment::where('establishment_uuid', $targetEstablishmentUuid)->select('user_id')
+                )->get();
+
+                if ($users->isNotEmpty()) {
+                    $referenceFacture = $createdInvoice->facture?->reference ?? $createdInvoice->code ?? $createdInvoice->uuid;
+                    $message = "La facture {$referenceFacture} a bien été créée.";
+
+                    Notification::send($users, new InvoiceNotification($message, $createdInvoice));
+                }
+            }
+
+            return $response;
 
         } catch (\Exception $e) {
             Log::error("Erreur lors de la création de la facture : " . $e->getMessage());
@@ -332,7 +357,9 @@ class InvoiceController extends Controller
         }
 
         try {
-            return DB::transaction(function () use ($validated, $user, $establishmentUuid, $uuid, $cashRegister) {
+            $updatedInvoice = null;
+
+            $response = DB::transaction(function () use ($validated, $user, $establishmentUuid, $uuid, $cashRegister, &$updatedInvoice) {
 
                 $invoice = Invoice::where('uuid', $uuid)
                     ->where('establishment_uuid', $establishmentUuid)
@@ -349,8 +376,10 @@ class InvoiceController extends Controller
                 ]);
                 $invoice->refresh();
 
+                $facture = InvoicesFacture::where('invoices_uuid', $invoice->uuid)->first();
+
                 $transactionAmount = $invoice->total_to_pay ?? $invoice->total_amount;
-                $label = 'Facture ' . ($facture->reference ?? $invoice->code ?? $invoice->uuid);
+                $label = 'Facture ' . ($facture?->reference ?? $invoice->code ?? $invoice->uuid);
 
                 $transaction = Transaction::where('transactionable_type', $invoice->getMorphClass())
                     ->where('transactionable_id', $invoice->uuid)
@@ -399,8 +428,6 @@ class InvoiceController extends Controller
                 $invoice->unsetRelation('items');
 
                 $firstPrestationType = optional($invoice->items()->with('prestation')->first()?->prestation)->type;
-
-                $facture = InvoicesFacture::where('invoices_uuid', $invoice->uuid)->first();
 
                 if ($facture) {
                     $facture->update([
@@ -458,6 +485,7 @@ class InvoiceController extends Controller
                 }
 
                 $invoice->load(['client', 'cashRegister', 'items.prestation', 'facture', 'medias']);
+                $updatedInvoice = $invoice;
 
                 return response()->json([
                     'success' => true,
@@ -465,6 +493,24 @@ class InvoiceController extends Controller
                     'data'    => $invoice,
                 ], 200);
             });
+
+            $targetEstablishmentUuid = $updatedInvoice?->establishment_uuid ?? $establishmentUuid;
+
+            if ($updatedInvoice && $targetEstablishmentUuid) {
+                $users = User::whereIn(
+                    'id',
+                    UserEstablishment::where('establishment_uuid', $targetEstablishmentUuid)->select('user_id')
+                )->get();
+
+                if ($users->isNotEmpty()) {
+                    $referenceFacture = $updatedInvoice->facture?->reference ?? $updatedInvoice->code ?? $updatedInvoice->uuid;
+                    $message = "La facture {$referenceFacture} a bien été mise à jour.";
+
+                    Notification::send($users, new InvoiceNotification($message, $updatedInvoice));
+                }
+            }
+
+            return $response;
 
         } catch (\Exception $e) {
             Log::error("Erreur lors de la mise à jour de la facture ($uuid) : " . $e->getMessage());
@@ -526,7 +572,9 @@ class InvoiceController extends Controller
         $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
 
         try {
-            return DB::transaction(function () use ($auth, $establishmentUuid, $uuid) {
+            $cancelledInvoice = null;
+
+            $response = DB::transaction(function () use ($auth, $establishmentUuid, $uuid, &$cancelledInvoice) {
 
                 $invoice = Invoice::where('uuid', $uuid)
                     ->where('establishment_uuid', $establishmentUuid)
@@ -563,6 +611,7 @@ class InvoiceController extends Controller
                 }
 
                 $invoice->load(['client', 'items.prestation', 'facture']);
+                $cancelledInvoice = $invoice;
 
                 return response()->json([
                     'success' => true,
@@ -570,6 +619,24 @@ class InvoiceController extends Controller
                     'data'    => $invoice
                 ], 200);
             });
+
+            $targetEstablishmentUuid = $cancelledInvoice?->establishment_uuid ?? $establishmentUuid;
+
+            if ($cancelledInvoice && $targetEstablishmentUuid) {
+                $users = User::whereIn(
+                    'id',
+                    UserEstablishment::where('establishment_uuid', $targetEstablishmentUuid)->select('user_id')
+                )->get();
+
+                if ($users->isNotEmpty()) {
+                    $referenceFacture = $cancelledInvoice->facture?->code ?? $cancelledInvoice->code ?? $cancelledInvoice->uuid;
+                    $message = "La facture {$referenceFacture} a bien été annulée.";
+
+                    Notification::send($users, new InvoiceNotification($message, $cancelledInvoice));
+                }
+            }
+
+            return $response;
 
         } catch (\Exception $e) {
             Log::error("Erreur lors de l'annulation de la facture ($uuid) : " . $e->getMessage());
@@ -581,7 +648,6 @@ class InvoiceController extends Controller
             ], 500);
         }
     }
-
 
     /**
      * @param Request $request
@@ -679,93 +745,133 @@ class InvoiceController extends Controller
             }
         }
 
-        return DB::transaction(function () use (
-            $validated,
-            $invoice,
-            $establishmentUuid,
-            $cashRegister,
-            $auth,
-            $totalInvoiceAmount,
-            $existingPaymentsSum,
-            $newPaymentsSum,
-            $regulationMethods
-        ) {
-            $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+        try {
+            $lastPayment = null;
 
-            foreach ($validated['regulations'] as $regData) {
-                $payment = Payment::create([
-                    'establishment_uuid'      => $establishmentUuid,
-                    'cash_register_uuid'      => $cashRegister->uuid,
-                    'invoices_uuid'           => $invoice->uuid,
-                    'regulation_methods_uuid' => $regData['method'],
-                    'amount'                  => $regData['amount'],
-                    'phone'                   => $regData['phone'] ?? null,
-                    'reference'               => $regData['reference'] ?? null,
-                    'comment'                 => $regData['comment'] ?? null,
-                    'status'                  => 'completed',
-                    'created_by'              => $auth->id ?? null,
+            $response = DB::transaction(function () use (
+                $validated,
+                $invoice,
+                $establishmentUuid,
+                $cashRegisterService,
+                $cashRegister,
+                $auth,
+                $totalInvoiceAmount,
+                $existingPaymentsSum,
+                $newPaymentsSum,
+                $regulationMethods,
+                &$lastPayment
+            ) {
+                $cashRegisterService->incrementBalance($cashRegister, $newPaymentsSum, $auth->id ?? null);
+                $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+
+                foreach ($validated['regulations'] as $regData) {
+                    $payment = Payment::create([
+                        'establishment_uuid'      => $establishmentUuid,
+                        'cash_register_uuid'      => $cashRegister->uuid,
+                        'invoices_uuid'           => $invoice->uuid,
+                        'regulation_methods_uuid' => $regData['method'],
+                        'amount'                  => $regData['amount'],
+                        'phone'                   => $regData['phone'] ?? null,
+                        'reference'               => $regData['reference'] ?? null,
+                        'comment'                 => $regData['comment'] ?? null,
+                        'status'                  => 'completed',
+                        'created_by'              => $auth->id ?? null,
+                    ]);
+
+                    $lastPayment = $payment;
+
+                    $methodName = $regulationMethods->get($regData['method'])?->name;
+
+                    Transaction::create([
+                        'type'                    => TransactionType::INCOME->value,
+                        'label'                   => 'Encaissement Facture ' . $invoiceRef . ($methodName ? " ({$methodName})" : ''),
+                        'regulation_methods_uuid' => $regData['method'],
+                        'establishment_uuid'      => $establishmentUuid,
+                        'user_id'                 => $auth->id ?? null,
+                        'created_by'              => $auth->id ?? null,
+                        'amount'                  => $regData['amount'],
+                        'transaction_date'        => now(),
+                        'status'                  => TransactionStatus::VALIDATED->value,
+                        'transactionable_type'    => $payment->getMorphClass(),
+                        'transactionable_id'      => $payment->uuid,
+                    ]);
+                }
+
+                $totalPaidNow = $existingPaymentsSum + $newPaymentsSum;
+                $remainingAmount = max(0, $totalInvoiceAmount - $totalPaidNow);
+
+                if ($totalPaidNow >= $totalInvoiceAmount && $totalInvoiceAmount > 0) {
+                    $newStatus = StateFacture::PAID->value;
+                } elseif ($totalPaidNow > 0) {
+                    $newStatus = StateFacture::IN_PROGRESS->value;
+                } else {
+                    $newStatus = StateFacture::CREATE->value;
+                }
+
+                $invoice->update([
+                    'regulated'  => $newStatus,
+                    'updated_by' => $auth->id ?? null,
                 ]);
 
-                $methodName = $regulationMethods->get($regData['method'])?->name;
+                $pendingInvoiceTx = Transaction::where('transactionable_type', $invoice->getMorphClass())
+                    ->where('transactionable_id', $invoice->uuid)
+                    ->where('status', TransactionStatus::PENDING->value)
+                    ->first();
 
-                Transaction::create([
-                    'type'                    => TransactionType::INCOME->value,
-                    'label'                   => 'Encaissement Facture ' . $invoiceRef . ($methodName ? " ({$methodName})" : ''),
-                    'regulation_methods_uuid' => $regData['method'],
-                    'establishment_uuid'      => $establishmentUuid,
-                    'user_id'                 => $auth->id ?? null,
-                    'created_by'              => $auth->id ?? null,
-                    'amount'                  => $regData['amount'],
-                    'transaction_date'        => now(),
-                    'status'                  => TransactionStatus::VALIDATED->value,
-                    'transactionable_type'    => $payment->getMorphClass(),
-                    'transactionable_id'      => $payment->uuid,
-                ]);
-            }
+                if ($pendingInvoiceTx) {
+                    if ($newStatus === StateFacture::PAID->value) {
+                        $pendingInvoiceTx->update([
+                            'label'      => 'Facture ' . $invoiceRef . ' (Soldée)',
+                            'status'     => TransactionStatus::CANCELLED->value,
+                            'updated_by' => $auth->id ?? null,
+                        ]);
+                    } elseif ($remainingAmount > 0) {
+                        $pendingInvoiceTx->update([
+                            'label'      => 'Facture ' . $invoiceRef . ' (Reste à payer)',
+                            'amount'     => $remainingAmount,
+                            'updated_by' => $auth->id ?? null,
+                        ]);
+                    }
+                }
 
-            $totalPaidNow = $existingPaymentsSum + $newPaymentsSum;
-            $remainingAmount = max(0, $totalInvoiceAmount - $totalPaidNow);
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Encaissements enregistrés avec succès.',
+                    'data'    => $invoice->fresh()->load(['cashRegister', 'payments.regulation_methods', 'payments.cancellor']),
+                ], 200);
+            });
 
-            if ($totalPaidNow >= $totalInvoiceAmount && $totalInvoiceAmount > 0) {
-                $newStatus = StateFacture::PAID->value;
-            } elseif ($totalPaidNow > 0) {
-                $newStatus = StateFacture::IN_PROGRESS->value;
-            } else {
-                $newStatus = StateFacture::CREATE->value;
-            }
+            $targetEstablishmentUuid = $invoice->establishment_uuid ?? $establishmentUuid;
 
-            $invoice->update([
-                'regulated'  => $newStatus,
-                'updated_by' => $auth->id ?? null,
-            ]);
+            if ($targetEstablishmentUuid && $lastPayment) {
+                $users = User::whereIn(
+                    'id',
+                    UserEstablishment::where('establishment_uuid', $targetEstablishmentUuid)->select('user_id')
+                )->get();
 
-            $pendingInvoiceTx = Transaction::where('transactionable_type', $invoice->getMorphClass())
-                ->where('transactionable_id', $invoice->uuid)
-                ->where('status', TransactionStatus::PENDING->value)
-                ->first();
+                if ($users->isNotEmpty()) {
+                    $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+                    $notifiedPayment = $lastPayment->fresh(['regulation_methods', 'cashRegister']);
+                    $message = "Encaissement de {$newPaymentsSum} FCFA enregistré sur la facture {$invoiceRef}.";
 
-            if ($pendingInvoiceTx) {
-                if ($newStatus === StateFacture::PAID->value) {
-                    $pendingInvoiceTx->update([
-                        'label'      => 'Facture ' . $invoiceRef . ' (Soldée)',
-                        'status'     => TransactionStatus::CANCELLED->value,
-                        'updated_by' => $auth->id ?? null,
-                    ]);
-                } elseif ($remainingAmount > 0) {
-                    $pendingInvoiceTx->update([
-                        'label'      => 'Facture ' . $invoiceRef . ' (Reste à payer)',
-                        'amount'     => $remainingAmount,
-                        'updated_by' => $auth->id ?? null,
-                    ]);
+                    Notification::send($users, new PaymentNotification($message, $notifiedPayment, $invoice));
                 }
             }
 
+            return $response;
+        } catch (ValidationException $e) {
+            $firstMessage = collect($e->errors())->flatten()->first()
+                ?? 'Impossible d\'encaisser sur cette caisse.';
+
             return response()->json([
-                'success' => true,
-                'message' => 'Encaissements enregistrés avec succès.',
-                'data'    => $invoice->fresh()->load(['cashRegister', 'payments.regulation_methods', 'payments.cancellor']),
-            ], 200);
-        });
+                'success'        => false,
+                'message'        => $firstMessage,
+                'current_status' => $cashRegister
+                    ? $cashRegisterService->resolveStatus($cashRegister)?->value
+                    : null,
+                'errors'         => $e->errors(),
+            ], 422);
+        }
     }
 
     /**
@@ -775,7 +881,7 @@ class InvoiceController extends Controller
      * @permission InvoiceController::cancelPayment
      * @permission_desc Annuler un encaissement
      */
-    public function cancelPayment(Request $request, $uuid, LicenseService $licenseService)
+    public function cancelPayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
@@ -784,7 +890,7 @@ class InvoiceController extends Controller
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
+        $establishmentUuid = $request->header('X-Establishment-Uuid');
 
         $validated = $request->validate([
             'cancellation_reason' => 'required|string|min:3',
@@ -807,70 +913,118 @@ class InvoiceController extends Controller
             ->where('uuid', $payment->invoices_uuid)
             ->firstOrFail();
 
-        return DB::transaction(function () use ($payment, $invoice, $validated, $auth) {
-            $payment->update([
-                'status'              => 'cancelled',
-                'cancellation_reason' => $validated['cancellation_reason'],
-                'cancelled_at'        => now(),
-                'cancelled_by'        => $auth->id ?? null,
-                'updated_by'          => $auth->id ?? null,
-            ]);
+        $cashRegister = CashRegister::query()
+            ->when(
+                $payment->cash_register_uuid,
+                fn ($q) => $q->where('uuid', $payment->cash_register_uuid),
+                fn ($q) => $q->where('user_id', $auth->id)
+                    ->when($establishmentUuid, fn ($sub) => $sub->where('establishment_uuid', $establishmentUuid))
+            )
+            ->first();
 
-            $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+        try {
+            return DB::transaction(function () use ($payment, $invoice, $cashRegister, $cashRegisterService, $validated, $auth) {
+                if ($cashRegister) {
+                    $cashRegisterService->decrementBalance(
+                        $cashRegister,
+                        (float) $payment->amount,
+                        $auth->id ?? null
+                    );
+                }
 
-            // 1. Annuler la transaction validée rattachée à ce paiement
-            $paymentTransaction = Transaction::where('transactionable_type', $payment->getMorphClass())
-                ->where('transactionable_id', $payment->uuid)
-                ->first();
+                $payment->update([
+                    'status'              => 'cancelled',
+                    'cancellation_reason' => $validated['cancellation_reason'],
+                    'cancelled_at'        => now(),
+                    'cancelled_by'        => $auth->id ?? null,
+                    'updated_by'          => $auth->id ?? null,
+                ]);
 
-            if ($paymentTransaction) {
-                $paymentTransaction->update([
-                    'label'      => 'Annulation Paiement Facture ' . $invoiceRef,
-                    'status'     => TransactionStatus::CANCELLED->value,
+                $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+
+
+                $paymentTransaction = Transaction::where('transactionable_type', $payment->getMorphClass())
+                    ->where('transactionable_id', $payment->uuid)
+                    ->first();
+
+                if ($paymentTransaction) {
+                    $paymentTransaction->update([
+                        'label'      => 'Annulation Paiement Facture ' . $invoiceRef,
+                        'status'     => TransactionStatus::CANCELLED->value,
+                        'updated_by' => $auth->id ?? null,
+                    ]);
+                }
+
+                $totalInvoiceAmount = (float) ($invoice->total_amount ?? $invoice->amount ?? 0);
+
+                $totalPaidNow = (float) Payment::where('invoices_uuid', $invoice->uuid)
+                    ->where('status', '!=', 'cancelled')
+                    ->sum('amount');
+
+                $remainingAmount = max(0, $totalInvoiceAmount - $totalPaidNow);
+
+                if ($totalPaidNow >= $totalInvoiceAmount && $totalInvoiceAmount > 0) {
+                    $newStatus = StateFacture::PAID->value;
+                } elseif ($totalPaidNow > 0) {
+                    $newStatus = StateFacture::IN_PROGRESS->value;
+                } else {
+                    $newStatus = StateFacture::CREATE->value;
+                }
+
+                $invoice->update([
+                    'regulated'  => $newStatus,
                     'updated_by' => $auth->id ?? null,
                 ]);
-            }
 
-            $totalInvoiceAmount = (float) ($invoice->total_amount ?? $invoice->amount ?? 0);
+                $pendingInvoiceTx = Transaction::where('transactionable_type', $invoice->getMorphClass())
+                    ->where('transactionable_id', $invoice->uuid)
+                    ->where('status', TransactionStatus::PENDING->value)
+                    ->first();
 
-            $totalPaidNow = (float) Payment::where('invoices_uuid', $invoice->uuid)
-                ->where('status', '!=', 'cancelled')
-                ->sum('amount');
+                if ($pendingInvoiceTx && $remainingAmount > 0) {
+                    $pendingInvoiceTx->update([
+                        'label'      => 'Facture ' . $invoiceRef . ($totalPaidNow > 0 ? ' (Reste à payer)' : ''),
+                        'amount'     => $remainingAmount,
+                        'updated_by' => $auth->id ?? null,
+                    ]);
+                }
 
-            $remainingAmount = max(0, $totalInvoiceAmount - $totalPaidNow);
 
-            if ($totalPaidNow >= $totalInvoiceAmount && $totalInvoiceAmount > 0) {
-                $newStatus = StateFacture::PAID->value;
-            } elseif ($totalPaidNow > 0) {
-                $newStatus = StateFacture::IN_PROGRESS->value;
-            } else {
-                $newStatus = StateFacture::CREATE->value;
-            }
+                if ($invoice->establishment_uuid) {
+                    $users = User::whereIn(
+                        'id',
+                        UserEstablishment::where('establishment_uuid', $invoice->establishment_uuid)->select('user_id')
+                    )->get();
 
-            $invoice->update([
-                'regulated'  => $newStatus,
-                'updated_by' => $auth->id ?? null,
-            ]);
+                    if ($users->isNotEmpty()) {
+                        $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+                        $cancelledPayment = $payment->fresh(['regulation_methods', 'cashRegister']);
+                        $amount = (float) $payment->amount;
+                        $message = "Paiement de {$amount} FCFA annulé sur la facture {$invoiceRef} (motif : {$validated['cancellation_reason']}).";
 
-            $pendingInvoiceTx = Transaction::where('transactionable_type', $invoice->getMorphClass())
-                ->where('transactionable_id', $invoice->uuid)
-                ->where('status', TransactionStatus::PENDING->value)
-                ->first();
+                        Notification::send($users, new PaymentNotification($message, $cancelledPayment, $invoice));
+                    }
+                }
 
-            if ($pendingInvoiceTx && $remainingAmount > 0) {
-                $pendingInvoiceTx->update([
-                    'label'      => 'Facture ' . $invoiceRef . ($totalPaidNow > 0 ? ' (Reste à payer)' : ''),
-                    'amount'     => $remainingAmount,
-                    'updated_by' => $auth->id ?? null,
-                ]);
-            }
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Paiement annulé avec succès.',
+                    'data'    => $invoice->fresh()->load(['payments.regulation_methods', 'payments.cancellor']),
+                ], 200);
+            });
+        } catch (ValidationException $e) {
+            $firstMessage = collect($e->errors())->flatten()->first()
+                ?? 'Impossible d\'annuler ce paiement sur la caisse.';
 
             return response()->json([
-                'success' => true,
-                'message' => 'Paiement annulé avec succès.',
-                'data'    => $invoice->fresh()->load(['payments.regulation_methods', 'payments.cancellor']),
-            ], 200);
-        });
+                'success'        => false,
+                'message'        => $firstMessage,
+                'current_status' => $cashRegister
+                    ? $cashRegisterService->resolveStatus($cashRegister)?->value
+                    : null,
+                'errors'         => $e->errors(),
+            ], 422);
+        }
     }
 
     /**
@@ -967,104 +1121,154 @@ class InvoiceController extends Controller
             }
         }
 
-        return DB::transaction(function () use (
-            $payment,
-            $invoice,
-            $cashRegister,
-            $validated,
-            $auth,
-            $totalInvoiceAmount,
-            $otherPaymentsSum,
-            $regulationMethod,
-            $establishmentUuid
-        ) {
-            $payment->update([
-                'cash_register_uuid'      => $cashRegister->uuid,
-                'regulation_methods_uuid' => $validated['method'],
-                'amount'                  => $validated['amount'],
-                'phone'                   => $validated['phone'] ?? null,
-                'reference'               => $validated['reference'] ?? null,
-                'comment'                 => $validated['comment'] ?? null,
-                'updated_by'              => $auth->id ?? null,
-            ]);
+        $oldAmount = (float) $payment->amount;
+        $newAmount = (float) $validated['amount'];
+        $previousRegisterUuid = $payment->cash_register_uuid;
 
-            $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
-            $methodName = $regulationMethod?->name;
-            $txLabel = 'Encaissement Facture ' . $invoiceRef . ($methodName ? " ({$methodName})" : '');
+        $previousCashRegister = ($previousRegisterUuid && $previousRegisterUuid !== $cashRegister->uuid)
+            ? CashRegister::where('uuid', $previousRegisterUuid)->first()
+            : null;
 
-            $paymentTransaction = Transaction::where('transactionable_type', $payment->getMorphClass())
-                ->where('transactionable_id', $payment->uuid)
-                ->first();
+        try {
+            return DB::transaction(function () use (
+                $payment,
+                $invoice,
+                $cashRegister,
+                $previousCashRegister,
+                $cashRegisterService,
+                $validated,
+                $auth,
+                $oldAmount,
+                $newAmount,
+                $totalInvoiceAmount,
+                $otherPaymentsSum,
+                $regulationMethod,
+                $establishmentUuid
+            ) {
+                if ($previousCashRegister) {
+                    $cashRegisterService->decrementBalance($previousCashRegister, $oldAmount, $auth->id ?? null);
+                    $cashRegisterService->incrementBalance($cashRegister, $newAmount, $auth->id ?? null);
+                } else {
+                    $diff = $newAmount - $oldAmount;
+                    if ($diff > 0) {
+                        $cashRegisterService->incrementBalance($cashRegister, $diff, $auth->id ?? null);
+                    } elseif ($diff < 0) {
+                        $cashRegisterService->decrementBalance($cashRegister, abs($diff), $auth->id ?? null);
+                    }
+                }
 
-            if ($paymentTransaction) {
-                $paymentTransaction->update([
-                    'label'                   => $txLabel,
+                $payment->update([
+                    'cash_register_uuid'      => $cashRegister->uuid,
                     'regulation_methods_uuid' => $validated['method'],
-                    'amount'                  => $validated['amount'],
-                    'status'                  => TransactionStatus::VALIDATED->value,
+                    'amount'                  => $newAmount,
+                    'phone'                   => $validated['phone'] ?? null,
+                    'reference'               => $validated['reference'] ?? null,
+                    'comment'                 => $validated['comment'] ?? null,
                     'updated_by'              => $auth->id ?? null,
                 ]);
-            } else {
-                Transaction::create([
-                    'type'                    => TransactionType::INCOME->value,
-                    'label'                   => $txLabel,
-                    'regulation_methods_uuid' => $validated['method'],
-                    'establishment_uuid'      => $payment->establishment_uuid ?? $establishmentUuid,
-                    'user_id'                 => $auth->id ?? null,
-                    'created_by'              => $auth->id ?? null,
-                    'amount'                  => $validated['amount'],
-                    'transaction_date'        => now(),
-                    'status'                  => TransactionStatus::VALIDATED->value,
-                    'transactionable_type'    => $payment->getMorphClass(),
-                    'transactionable_id'      => $payment->uuid,
-                ]);
-            }
 
-            // 2. Recalculer l'état de la facture et le reste à payer
-            $totalPaidNow = $otherPaymentsSum + (float) $validated['amount'];
-            $remainingAmount = max(0, $totalInvoiceAmount - $totalPaidNow);
+                $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+                $methodName = $regulationMethod?->name;
+                $txLabel = 'Encaissement Facture ' . $invoiceRef . ($methodName ? " ({$methodName})" : '');
 
-            if ($totalPaidNow >= $totalInvoiceAmount && $totalInvoiceAmount > 0) {
-                $newStatus = StateFacture::PAID->value;
-            } elseif ($totalPaidNow > 0) {
-                $newStatus = StateFacture::IN_PROGRESS->value;
-            } else {
-                $newStatus = StateFacture::CREATE->value;
-            }
+                $paymentTransaction = Transaction::where('transactionable_type', $payment->getMorphClass())
+                    ->where('transactionable_id', $payment->uuid)
+                    ->first();
 
-            $invoice->update([
-                'regulated'  => $newStatus,
-                'updated_by' => $auth->id ?? null,
-            ]);
-
-            // 3. Synchroniser l'éventuelle transaction "pending" liée à la facture
-            $pendingInvoiceTx = Transaction::where('transactionable_type', $invoice->getMorphClass())
-                ->where('transactionable_id', $invoice->uuid)
-                ->where('status', TransactionStatus::PENDING->value)
-                ->first();
-
-            if ($pendingInvoiceTx) {
-                if ($newStatus === StateFacture::PAID->value) {
-                    $pendingInvoiceTx->update([
-                        'label'      => 'Facture ' . $invoiceRef . ' (Soldée)',
-                        'status'     => TransactionStatus::CANCELLED->value,
-                        'updated_by' => $auth->id ?? null,
+                if ($paymentTransaction) {
+                    $paymentTransaction->update([
+                        'label'                   => $txLabel,
+                        'regulation_methods_uuid' => $validated['method'],
+                        'amount'                  => $newAmount,
+                        'status'                  => TransactionStatus::VALIDATED->value,
+                        'updated_by'              => $auth->id ?? null,
                     ]);
-                } elseif ($remainingAmount > 0) {
-                    $pendingInvoiceTx->update([
-                        'label'      => 'Facture ' . $invoiceRef . ' (Reste à payer)',
-                        'amount'     => $remainingAmount,
-                        'updated_by' => $auth->id ?? null,
+                } else {
+                    Transaction::create([
+                        'type'                    => TransactionType::INCOME->value,
+                        'label'                   => $txLabel,
+                        'regulation_methods_uuid' => $validated['method'],
+                        'establishment_uuid'      => $payment->establishment_uuid ?? $establishmentUuid,
+                        'user_id'                 => $auth->id ?? null,
+                        'created_by'              => $auth->id ?? null,
+                        'amount'                  => $newAmount,
+                        'transaction_date'        => now(),
+                        'status'                  => TransactionStatus::VALIDATED->value,
+                        'transactionable_type'    => $payment->getMorphClass(),
+                        'transactionable_id'      => $payment->uuid,
                     ]);
                 }
-            }
+
+                $totalPaidNow = $otherPaymentsSum + $newAmount;
+                $remainingAmount = max(0, $totalInvoiceAmount - $totalPaidNow);
+
+                if ($totalPaidNow >= $totalInvoiceAmount && $totalInvoiceAmount > 0) {
+                    $newStatus = StateFacture::PAID->value;
+                } elseif ($totalPaidNow > 0) {
+                    $newStatus = StateFacture::IN_PROGRESS->value;
+                } else {
+                    $newStatus = StateFacture::CREATE->value;
+                }
+
+                $invoice->update([
+                    'regulated'  => $newStatus,
+                    'updated_by' => $auth->id ?? null,
+                ]);
+
+                $pendingInvoiceTx = Transaction::where('transactionable_type', $invoice->getMorphClass())
+                    ->where('transactionable_id', $invoice->uuid)
+                    ->where('status', TransactionStatus::PENDING->value)
+                    ->first();
+
+                if ($pendingInvoiceTx) {
+                    if ($newStatus === StateFacture::PAID->value) {
+                        $pendingInvoiceTx->update([
+                            'label'      => 'Facture ' . $invoiceRef . ' (Soldée)',
+                            'status'     => TransactionStatus::CANCELLED->value,
+                            'updated_by' => $auth->id ?? null,
+                        ]);
+                    } elseif ($remainingAmount > 0) {
+                        $pendingInvoiceTx->update([
+                            'label'      => 'Facture ' . $invoiceRef . ' (Reste à payer)',
+                            'amount'     => $remainingAmount,
+                            'updated_by' => $auth->id ?? null,
+                        ]);
+                    }
+                }
+
+
+                if ($invoice->establishment_uuid) {
+                    $users = User::whereIn('id', UserEstablishment::where('establishment_uuid', $invoice->establishment_uuid)->select('user_id')
+                    )->get();
+
+                    if ($users->isNotEmpty()) {
+                        $invoiceRef = $invoice->facture?->reference ?? $invoice->code ?? $invoice->uuid;
+                        $updatedPayment = $payment->fresh(['regulation_methods', 'cashRegister']);
+                        $message = "Paiement de {$newAmount} FCFA modifié sur la facture {$invoiceRef} (ancien montant : {$oldAmount} FCFA).";
+
+                        Notification::send($users, new PaymentNotification($message, $updatedPayment, $invoice));
+                    }
+                }
+
+                return response()->json([
+                    'success' => true,
+                    'message' => 'Paiement modifié avec succès.',
+                    'data'    => $invoice->fresh()->load(['cashRegister', 'payments.regulation_methods', 'payments.cancellor']),
+                ], 200);
+            });
+        } catch (ValidationException $e) {
+            $firstMessage = collect($e->errors())->flatten()->first()
+                ?? 'Impossible de modifier ce paiement sur la caisse.';
 
             return response()->json([
-                'success' => true,
-                'message' => 'Paiement modifié avec succès.',
-                'data'    => $invoice->fresh()->load(['cashRegister', 'payments.regulation_methods', 'payments.cancellor']),
-            ], 200);
-        });
+                'success'        => false,
+                'message'        => $firstMessage,
+                'current_status' => $cashRegister
+                    ? $cashRegisterService->resolveStatus($cashRegister)?->value
+                    : null,
+                'errors'         => $e->errors(),
+            ], 422);
+        }
     }
 
 
