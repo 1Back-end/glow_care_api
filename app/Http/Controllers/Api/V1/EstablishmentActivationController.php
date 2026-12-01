@@ -12,18 +12,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use App\Http\Controllers\Controller;
 use Symfony\Component\HttpFoundation\Response;
-/**
- * @permission_category Activation des abonnements
- */
 class EstablishmentActivationController extends Controller
 {
-    /**
-     * @param Request $request
-     * @return JsonResponse
-     *
-     * @permission EstablishmentActivationController::store
-     * @permission_desc Activer l'abonnement de mes établissements
-     */
+
     public function store(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');

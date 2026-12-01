@@ -19,11 +19,15 @@ class ExtractPermissions extends Command
     protected array $manualPermissions = [
         'view_access_validation_and_cancel' => [
             'description' => 'Afficher les actions de validation, rejet des demandes d\'abonnement.',
-            'category' => 'Permissions supplémentaires',
+            'category' => "Demandes d'abonnements",
         ],
         'use_dashboard_quick_actions' => [
             'description' => 'Afficher et utiliser les actions rapides du tableau de bord.',
-            'category' => 'Permissions supplémentaires',
+            'category' => 'Gestion des statistiques',
+        ],
+        'EstablishmentActivationController::store'=> [
+            'description' => "Activer l'abonnement de mes établissements.",
+            'category' => "Demandes d'abonnements",
         ],
     ];
 
