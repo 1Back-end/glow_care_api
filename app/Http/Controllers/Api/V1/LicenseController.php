@@ -31,7 +31,7 @@ class LicenseController extends Controller
     {
         $perPage = $request->input('limit', 25);
 
-        $licenses = License::with(['creator', 'updater'])
+        $licenses = License::with(['creator:id,nom_utilisateur', 'updater:id,nom_utilisateur'])
             ->when($request->has('is_active'), function ($q) use ($request) {
                 $q->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
             })

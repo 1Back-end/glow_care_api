@@ -39,7 +39,7 @@ class EstablishmentController extends Controller
         $establishmentUuid = $request->header('X-Establishment-Uuid');
         $currentUser = auth()->user();
 
-        $query = Establishment::with(['creator', 'updater', 'availabilityDays','owner','license','activeActivation'])
+        $query = Establishment::with(['creator:id,nom_utilisateur', 'updater:id,nom_utilisateur', 'availabilityDays','owner','license','activeActivation'])
             ->when(!$currentUser?->is_super_admin, function ($q) use ($currentUser, $establishmentUuid) {
                 $q->whereHas('users', function ($userQuery) use ($currentUser) {
                     $userQuery->where('users.id', $currentUser->id);

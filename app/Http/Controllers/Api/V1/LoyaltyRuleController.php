@@ -34,7 +34,7 @@ class LoyaltyRuleController extends Controller
         $page = $request->input('page', 1);
         $currentUser = auth()->user();
 
-        $query = LoyaltyRule::with(['creator', 'updater', 'establishment'])
+        $query = LoyaltyRule::with(['creator:id,nom_utilisateur', 'updater:id,nom_utilisateur', 'establishment:uuid,name'])
             ->when(!$currentUser?->is_super_admin, function ($q) use ($currentUser) {
                 $userEstablishmentUuids = UserEstablishment::where('user_id', $currentUser->id)
                     ->pluck('establishment_uuid');

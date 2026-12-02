@@ -54,7 +54,7 @@ class AppointmentController extends Controller
         $perPage = $request->input('limit', 25);
         $page = $request->input('page', 1);
 
-        $query = Appointment::with(['client', 'prestation', 'creator', 'establishment', 'updater','rejector','validator'])
+        $query = Appointment::with(['client:uuid,full_name', 'prestation:uuid,name', 'creator:id,nom_utilisateur', 'establishment:uuid,name', 'updater:id,nom_utilisateur','rejector:id,nom_utilisateur','validator:id,nom_utilisateur'])
             ->when(!$currentUser?->is_super_admin, function ($q) use ($currentUser) {
                 $userEstablishmentUuids = UserEstablishment::where('user_id', $currentUser->id)
                     ->pluck('establishment_uuid');

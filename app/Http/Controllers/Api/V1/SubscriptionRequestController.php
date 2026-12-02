@@ -51,7 +51,7 @@ class SubscriptionRequestController extends Controller
         $page = $request->input('page', 1);
         $currentUser = auth()->user();
 
-        $query = SubscriptionRequest::with(['establishment', 'license', 'creator', 'validator', 'rejector', 'canceller', 'editor'])
+        $query = SubscriptionRequest::with(['establishment', 'license', 'creator:id,nom_utilisateur', 'validator:id,nom_utilisateur', 'rejector:id,nom_utilisateur', 'canceller:id,nom_utilisateur', 'editor:id,nom_utilisateur'])
             ->when(!$currentUser?->is_super_admin, function ($q) use ($currentUser) {
                 $userEstablishmentUuids = UserEstablishment::where('user_id', $currentUser->id)
                     ->pluck('establishment_uuid');

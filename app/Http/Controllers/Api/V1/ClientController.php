@@ -50,7 +50,7 @@ class ClientController extends Controller
         $page = $request->input('page', 1);
         $currentUser = auth()->user();
 
-        $query = Client::with(['creator', 'updater'])
+        $query = Client::with(['creator:id,nom_utilisateur', 'updater:id,nom_utilisateur'])
             ->when(!$currentUser?->is_super_admin, function ($q) use ($currentUser) {
                 $userEstablishmentUuids = UserEstablishment::where('user_id', $currentUser->id)
                     ->pluck('establishment_uuid');
