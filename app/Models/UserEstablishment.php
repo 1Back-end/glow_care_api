@@ -58,7 +58,7 @@ class UserEstablishment extends Model
             'establishment.updater:id,nom_utilisateur',
             'establishment.license',
             'establishment.activeActivation',
-            'establishment:uuid,code,reference,name,logo,cover_image,license_uuid',
+            'establishment:uuid,code,reference,name,logo,cover_image,license_uuid,activity_sector',
             'user:id,nom_utilisateur',
         ])
             ->where('user_id', $userId)
