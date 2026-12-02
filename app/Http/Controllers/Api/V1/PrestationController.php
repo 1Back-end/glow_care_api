@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 /**
@@ -127,22 +128,13 @@ class PrestationController extends Controller
 
             if ($request->hasFile('file')) {
                 $disk = config('filesystems.default', 'public');
-                $oldPath = $prestation->file;
-
-                if ($oldPath) {
-                    foreach (array_unique([$disk, 'public']) as $targetDisk) {
-                        try {
-                            if (Storage::disk($targetDisk)->exists($oldPath)) {
-                                Storage::disk($targetDisk)->delete($oldPath);
-                                break;
-                            }
-                        } catch (\Throwable $e) {
-                        }
-                    }
-                }
-
                 $file = $request->file('file');
-                $filename = time() . '_prestation_' . $file->getClientOriginalName();
+
+                $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
+                $baseName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+                $safeBaseName = Str::slug($baseName) ?: 'file';
+                $filename = time() . '_prestation_' . $safeBaseName . '.' . $extension;
+
                 $path = $file->storeAs('establishments/file', $filename, $disk);
 
                 $prestation->update(['file' => $path]);
@@ -154,7 +146,7 @@ class PrestationController extends Controller
                         'path'      => $path,
                         'filename'  => $filename,
                         'mimetype'  => $file->getClientMimeType(),
-                        'extension' => $file->getClientOriginalExtension(),
+                        'extension' => $extension,
                     ]);
                 }
             }
@@ -244,7 +236,12 @@ class PrestationController extends Controller
             }
 
             $file = $request->file('file');
-            $filename = time() . '_logo_' . $file->getClientOriginalName();
+            $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
+            $baseName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+            $safeBaseName = Str::slug($baseName) ?: 'file';
+
+            $filename = time() . '_logo_' . $safeBaseName . '.' . $extension;
+
             $path = $file->storeAs('establishments/file', $filename, $disk);
 
             $prestation->update(['file' => $path]);
@@ -256,7 +253,7 @@ class PrestationController extends Controller
                     'path'      => $path,
                     'filename'  => $filename,
                     'mimetype'  => $file->getClientMimeType(),
-                    'extension' => $file->getClientOriginalExtension(),
+                    'extension' => $extension,
                 ]);
             }
         }

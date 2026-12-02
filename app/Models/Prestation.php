@@ -68,7 +68,11 @@ class Prestation extends Model
             $disk = $media?->disk ?: $defaultDisk;
         }
 
-        return Storage::disk($disk)->url($cleanPath);
+        try {
+            return Storage::disk($disk)->url($cleanPath);
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 
     public function getPublicCategoryLabelAttribute(): string
