@@ -44,20 +44,36 @@ class Establishment extends Model
 
     protected $appends = ['public_logo', 'public_cover_image'];
 
-    public function getPublicLogoAttribute()
+    private function resolvePublicMediaUrl(?string $value, string $relationColumn): ?string
     {
-        if ($this->logo) {
-            return Storage::disk('public')->url($this->logo);
+        if (!$value) {
+            return null;
         }
-        return null;
+
+        if (Str::startsWith($value, ['http://', 'https://'])) {
+            return $value;
+        }
+
+        $cleanPath = ltrim(preg_replace('#^/?storage/#', '', $value), '/');
+        $defaultDisk = config('filesystems.default', 'public');
+
+        $media = $this->relationLoaded('medias')
+            ? $this->medias->firstWhere('path', $value) ?? $this->medias->firstWhere('path', $cleanPath)
+            : $this->medias()->whereIn('path', array_unique([$value, $cleanPath]))->latest('uuid')->first();
+
+        $disk = $media?->disk ?: $defaultDisk;
+
+        return Storage::disk($disk)->url($cleanPath);
     }
 
-    public function getPublicCoverImageAttribute()
+    public function getPublicLogoAttribute(): ?string
     {
-        if ($this->cover_image) {
-            return Storage::disk('public')->url($this->cover_image);
-        }
-        return null;
+        return $this->resolvePublicMediaUrl($this->logo, 'logo');
+    }
+
+    public function getPublicCoverImageAttribute(): ?string
+    {
+        return $this->resolvePublicMediaUrl($this->cover_image, 'cover_image');
     }
 
     public function availabilityDays()

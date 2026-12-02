@@ -15,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -136,38 +137,40 @@ class EstablishmentController extends Controller
                 ]);
             }
 
-            if ($request->hasFile('logo')) {
-                $file = $request->file('logo');
-                $filename = time() . '_logo_' . $file->getClientOriginalName();
-                $path = $file->store('establishments/logos', 'public');
+            $disk = config('filesystems.default', 'public');
 
-                $establishment->update(['logo' => $path]);
+            $storeEstablishmentMedia = function ($file, string $prefix, string $folder, string $column) use ($establishment, $disk) {
+                $filename = time() . '_' . $prefix . '_' . $file->getClientOriginalName();
+                $path = $file->storeAs($folder, $filename, $disk);
+
+                $establishment->update([$column => $path]);
 
                 $establishment->medias()->create([
                     'name'      => $filename,
-                    'disk'      => 'public',
+                    'disk'      => $disk,
                     'path'      => $path,
                     'filename'  => $filename,
                     'mimetype'  => $file->getClientMimeType(),
                     'extension' => $file->getClientOriginalExtension(),
                 ]);
+            };
+
+            if ($request->hasFile('logo')) {
+                $storeEstablishmentMedia(
+                    $request->file('logo'),
+                    'logo',
+                    'establishments/logos',
+                    'logo'
+                );
             }
 
             if ($request->hasFile('cover_image')) {
-                $file = $request->file('cover_image');
-                $filename = time() . '_cover_' . $file->getClientOriginalName();
-                $path = $file->store('establishments/covers', 'public');
-
-                $establishment->update(['cover_image' => $path]);
-
-                $establishment->medias()->create([
-                    'name'      => $filename,
-                    'disk'      => 'public',
-                    'path'      => $path,
-                    'filename'  => $filename,
-                    'mimetype'  => $file->getClientMimeType(),
-                    'extension' => $file->getClientOriginalExtension(),
-                ]);
+                $storeEstablishmentMedia(
+                    $request->file('cover_image'),
+                    'cover',
+                    'establishments/covers',
+                    'cover_image'
+                );
             }
 
             if ($request->filled('availability_days')) {
@@ -275,46 +278,54 @@ class EstablishmentController extends Controller
                 }
             }
 
-            if ($request->hasFile('logo')) {
-                if ($establishment->logo && \Illuminate\Support\Facades\Storage::disk('public')->exists($establishment->logo)) {
-                    \Illuminate\Support\Facades\Storage::disk('public')->delete($establishment->logo);
+            $disk = config('filesystems.default', 'public');
+
+            $storeEstablishmentMedia = function ($file, string $prefix, string $folder, string $column) use ($establishment, $disk) {
+                $oldPath = $establishment->{$column};
+
+                if ($oldPath) {
+                    foreach (array_unique([$disk, 'public']) as $targetDisk) {
+                        try {
+                            if (Storage::disk($targetDisk)->exists($oldPath)) {
+                                Storage::disk($targetDisk)->delete($oldPath);
+                                break;
+                            }
+                        } catch (\Throwable $e) {
+                        }
+                    }
                 }
 
-                $file = $request->file('logo');
-                $filename = time() . '_logo_' . $file->getClientOriginalName();
-                $path = $file->store('establishments/logos', 'public');
+                $filename = time() . '_' . $prefix . '_' . $file->getClientOriginalName();
+                $path = $file->storeAs($folder, $filename, $disk);
 
-                $establishment->update(['logo' => $path]);
+                $establishment->update([$column => $path]);
 
                 $establishment->medias()->create([
                     'name'      => $filename,
-                    'disk'      => 'public',
+                    'disk'      => $disk,
                     'path'      => $path,
                     'filename'  => $filename,
                     'mimetype'  => $file->getClientMimeType(),
                     'extension' => $file->getClientOriginalExtension(),
                 ]);
+            };
+
+            if ($request->hasFile('logo')) {
+                $storeEstablishmentMedia(
+                    $request->file('logo'),
+                    'logo',
+                    'establishments/logos',
+                    'logo'
+                );
             }
 
             if ($request->hasFile('cover_image')) {
-                if ($establishment->cover_image && \Illuminate\Support\Facades\Storage::disk('public')->exists($establishment->cover_image)) {
-                    \Illuminate\Support\Facades\Storage::disk('public')->delete($establishment->cover_image);
-                }
-
-                $file = $request->file('cover_image');
-                $filename = time() . '_cover_' . $file->getClientOriginalName();
-                $path = $file->store('establishments/covers', 'public');
-
-                $establishment->update(['cover_image' => $path]);
-
-                $establishment->medias()->create([
-                    'name'      => $filename,
-                    'disk'      => 'public',
-                    'path'      => $path,
-                    'filename'  => $filename,
-                    'mimetype'  => $file->getClientMimeType(),
-                    'extension' => $file->getClientOriginalExtension(),
-                ]);
+                $storeEstablishmentMedia(
+                    $request->file('cover_image'),
+                    'cover',
+                    'establishments/covers',
+                    'cover_image'
+                );
             }
 
 

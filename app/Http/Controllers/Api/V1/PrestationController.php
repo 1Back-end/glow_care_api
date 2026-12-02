@@ -126,16 +126,31 @@ class PrestationController extends Controller
             $prestation = Prestation::create($data);
 
             if ($request->hasFile('file')) {
+                $disk = config('filesystems.default', 'public');
+                $oldPath = $prestation->file;
+
+                if ($oldPath) {
+                    foreach (array_unique([$disk, 'public']) as $targetDisk) {
+                        try {
+                            if (Storage::disk($targetDisk)->exists($oldPath)) {
+                                Storage::disk($targetDisk)->delete($oldPath);
+                                break;
+                            }
+                        } catch (\Throwable $e) {
+                        }
+                    }
+                }
+
                 $file = $request->file('file');
-                $filename = time() . '_logo_' . $file->getClientOriginalName();
-                $path = $file->store('establishments/file', 'public');
+                $filename = time() . '_prestation_' . $file->getClientOriginalName();
+                $path = $file->storeAs('establishments/file', $filename, $disk);
 
                 $prestation->update(['file' => $path]);
 
                 if (method_exists($prestation, 'medias')) {
                     $prestation->medias()->create([
                         'name'      => $filename,
-                        'disk'      => 'public',
+                        'disk'      => $disk,
                         'path'      => $path,
                         'filename'  => $filename,
                         'mimetype'  => $file->getClientMimeType(),
@@ -213,20 +228,31 @@ class PrestationController extends Controller
         $prestation->update($data);
 
         if ($request->hasFile('file')) {
+            $disk = config('filesystems.default', 'public');
+            $oldPath = $prestation->file;
+
+            if ($oldPath) {
+                foreach (array_unique([$disk, 'public']) as $targetDisk) {
+                    try {
+                        if (Storage::disk($targetDisk)->exists($oldPath)) {
+                            Storage::disk($targetDisk)->delete($oldPath);
+                            break;
+                        }
+                    } catch (\Throwable $e) {
+                    }
+                }
+            }
+
             $file = $request->file('file');
             $filename = time() . '_logo_' . $file->getClientOriginalName();
-            $path = $file->store('establishments/file', 'public');
-
-            if ($prestation->file && Storage::disk('public')->exists($prestation->file)) {
-                Storage::disk('public')->delete($prestation->file);
-            }
+            $path = $file->storeAs('establishments/file', $filename, $disk);
 
             $prestation->update(['file' => $path]);
 
             if (method_exists($prestation, 'medias')) {
                 $prestation->medias()->create([
                     'name'      => $filename,
-                    'disk'      => 'public',
+                    'disk'      => $disk,
                     'path'      => $path,
                     'filename'  => $filename,
                     'mimetype'  => $file->getClientMimeType(),

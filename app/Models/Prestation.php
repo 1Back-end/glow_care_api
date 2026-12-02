@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class Prestation extends Model
 {
@@ -42,12 +43,32 @@ class Prestation extends Model
     ];
     protected $appends = ['public_file','public_category_label','public_duration_label'];
 
-    public function getPublicFileAttribute()
+    public function getPublicFileAttribute(): ?string
     {
-        if ($this->file) {
-            return Storage::disk('public')->url($this->file);
+        if (!$this->file) {
+            return null;
         }
-        return null;
+
+        if (Str::startsWith($this->file, ['http://', 'https://'])) {
+            return $this->file;
+        }
+
+        $cleanPath = ltrim(preg_replace('#^/?storage/#', '', $this->file), '/');
+        $defaultDisk = config('filesystems.default', 'public');
+        $disk = $defaultDisk;
+
+        if (method_exists($this, 'medias')) {
+            $media = $this->relationLoaded('medias')
+                ? $this->medias->firstWhere('path', $this->file) ?? $this->medias->firstWhere('path', $cleanPath)
+                : $this->medias()->whereIn('path', array_unique([$this->file, $cleanPath]))->latest('uuid')->first();
+
+            $disk = $media?->disk ?: $defaultDisk;
+        } elseif (method_exists($this, 'media')) {
+            $media = $this->relationLoaded('media') ? $this->media : $this->media()->first();
+            $disk = $media?->disk ?: $defaultDisk;
+        }
+
+        return Storage::disk($disk)->url($cleanPath);
     }
 
     public function getPublicCategoryLabelAttribute(): string
