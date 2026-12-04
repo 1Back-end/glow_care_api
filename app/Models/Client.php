@@ -217,4 +217,11 @@ class Client extends Model
     {
         return $this->morphMany(Medias::class, 'mediable');
     }
+    public function scopeVisibleTo($query, ?User $user)
+    {
+        return $query->when(
+            $user?->is_sub_user,
+            fn ($q) => $q->where('created_by', $user->id)
+        );
+    }
 }

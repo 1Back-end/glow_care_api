@@ -65,4 +65,11 @@ class Payment extends Model
     {
         return $this->belongsTo(CashRegister::class, 'cash_register_uuid', 'uuid');
     }
+    public function scopeVisibleTo($query, ?User $user)
+    {
+        return $query->when(
+            $user?->is_sub_user,
+            fn ($q) => $q->where('created_by', $user->id)
+        );
+    }
 }

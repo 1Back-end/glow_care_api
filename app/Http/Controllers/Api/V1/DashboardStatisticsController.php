@@ -43,10 +43,15 @@ class DashboardStatisticsController extends Controller
     public function getClientStats(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $user = $request->user() ?? auth()->user();
 
-        $totalClients = Client::where('establishment_uuid', $establishmentUuid)->count();
+        $baseQuery = Client::query()
+            ->where('establishment_uuid', $establishmentUuid)
+            ->visibleTo($user);
 
-        $clientsLastMonth = Client::where('establishment_uuid', $establishmentUuid)
+        $totalClients = (clone $baseQuery)->count();
+
+        $clientsLastMonth = (clone $baseQuery)
             ->where('created_at', '<', now()->startOfMonth())
             ->count();
 
@@ -58,8 +63,8 @@ class DashboardStatisticsController extends Controller
             'status' => true,
             'data' => [
                 'total' => $totalClients,
-                'growth' => $growthRate
-            ]
+                'growth' => $growthRate,
+            ],
         ]);
     }
 
@@ -92,22 +97,27 @@ class DashboardStatisticsController extends Controller
     public function getAppointmentStats(Request $request): JsonResponse
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $user = $request->user() ?? auth()->user();
 
-        $totalAppointments = Appointment::where('establishment_uuid', $establishmentUuid)->count();
+        $baseQuery = Appointment::query()
+            ->where('establishment_uuid', $establishmentUuid)
+            ->visibleTo($user);
 
-        $pendingAppointments = Appointment::where('establishment_uuid', $establishmentUuid)
+        $totalAppointments = (clone $baseQuery)->count();
+
+        $pendingAppointments = (clone $baseQuery)
             ->where('status', AppointmentStatus::PENDING->value)
             ->count();
 
-        $confirmedAppointments = Appointment::where('establishment_uuid', $establishmentUuid)
+        $confirmedAppointments = (clone $baseQuery)
             ->where('status', AppointmentStatus::COMPLETED->value)
             ->count();
 
-        $cancelledAppointments = Appointment::where('establishment_uuid', $establishmentUuid)
+        $cancelledAppointments = (clone $baseQuery)
             ->where('status', AppointmentStatus::CANCELLED->value)
             ->count();
 
-        $appointmentsLastMonth = Appointment::where('establishment_uuid', $establishmentUuid)
+        $appointmentsLastMonth = (clone $baseQuery)
             ->where('created_at', '<', now()->startOfMonth())
             ->count();
 
@@ -123,7 +133,7 @@ class DashboardStatisticsController extends Controller
                 'pending'   => $pendingAppointments,
                 'confirmed' => $confirmedAppointments,
                 'cancelled' => $cancelledAppointments,
-            ]
+            ],
         ]);
     }
 
@@ -137,8 +147,11 @@ class DashboardStatisticsController extends Controller
     public function getInvoiceStats(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $user = $request->user() ?? auth()->user();
 
-        $baseQuery = Invoice::where('establishment_uuid', $establishmentUuid);
+        $baseQuery = Invoice::query()
+            ->where('establishment_uuid', $establishmentUuid)
+            ->visibleTo($user);
 
         $totalInvoices = (clone $baseQuery)->count();
 
@@ -155,7 +168,7 @@ class DashboardStatisticsController extends Controller
             'data' => [
                 'total'  => $totalInvoices,
                 'growth' => $growthRate,
-            ]
+            ],
         ]);
     }
 
@@ -176,6 +189,7 @@ class DashboardStatisticsController extends Controller
             ->leftJoin('regulation_methods', 'payments.regulation_methods_uuid', '=', 'regulation_methods.uuid')
             ->where('payments.establishment_uuid', $establishmentUuid)
             ->where('payments.status', '!=', 'cancelled')
+            ->visibleTo($auth)
             ->selectRaw("
             COALESCE(regulation_methods.uuid, 'unknown') as method_uuid,
             COALESCE(regulation_methods.name, 'Non défini') as label,
@@ -191,6 +205,7 @@ class DashboardStatisticsController extends Controller
 
         $data = $rows->map(function ($row) use ($grandTotal) {
             $amount = (float) $row->total_amount;
+
             return [
                 'method_uuid'  => $row->method_uuid,
                 'label'        => $row->label,
@@ -283,6 +298,7 @@ class DashboardStatisticsController extends Controller
         $previousStart = $shift($start, -$count);
 
         $invoices = Invoice::where('establishment_uuid', $establishmentUuid)
+            ->visibleTo($user)
             ->whereIn('regulated', [
                 StateFacture::IN_PROGRESS->value,
                 StateFacture::PAID->value,
@@ -341,6 +357,7 @@ class DashboardStatisticsController extends Controller
     public function getTopPrestations(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $user = $request->user() ?? auth()->user();
 
         $start = match ($request->query('period', '30d')) {
             '7d'    => now()->subDays(6)->startOfDay(),
@@ -351,6 +368,7 @@ class DashboardStatisticsController extends Controller
         };
 
         $rows = InvoiceItem::query()
+            ->visibleTo($user)
             ->join('invoices', 'invoices.uuid', '=', 'invoices_items.invoices_uuid')
             ->join('prestations', 'prestations.uuid', '=', 'invoices_items.prestation_uuid')
             ->where('invoices_items.establishment_uuid', $establishmentUuid)
@@ -408,8 +426,10 @@ class DashboardStatisticsController extends Controller
     public function getAverageBasketStats(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $user = $request->user() ?? auth()->user();
 
         $paidInvoices = Invoice::with('items')
+            ->visibleTo($user)
             ->where('establishment_uuid', $establishmentUuid)
             ->whereIn('regulated', [2, 3])
             ->get();

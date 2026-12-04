@@ -122,4 +122,12 @@ class Appointment extends Model
     {
         return $this->belongsTo(User::class, 'validated_by');
     }
+    public function scopeVisibleTo($query, ?User $user)
+    {
+        return $query->when(
+            $user?->is_sub_user,
+            fn ($q) => $q->where('created_by', $user->id)
+        );
+    }
+
 }
