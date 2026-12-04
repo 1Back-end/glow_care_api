@@ -43,15 +43,10 @@ class DashboardStatisticsController extends Controller
     public function getClientStats(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $user = $request->user() ?? auth()->user();
 
-        $baseQuery = Client::query()
-            ->where('establishment_uuid', $establishmentUuid)
-            ->visibleTo($user);
+        $totalClients = Client::where('establishment_uuid', $establishmentUuid)->count();
 
-        $totalClients = (clone $baseQuery)->count();
-
-        $clientsLastMonth = (clone $baseQuery)
+        $clientsLastMonth = Client::where('establishment_uuid', $establishmentUuid)
             ->where('created_at', '<', now()->startOfMonth())
             ->count();
 
@@ -63,8 +58,8 @@ class DashboardStatisticsController extends Controller
             'status' => true,
             'data' => [
                 'total' => $totalClients,
-                'growth' => $growthRate,
-            ],
+                'growth' => $growthRate
+            ]
         ]);
     }
 
@@ -97,27 +92,22 @@ class DashboardStatisticsController extends Controller
     public function getAppointmentStats(Request $request): JsonResponse
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $user = $request->user() ?? auth()->user();
 
-        $baseQuery = Appointment::query()
-            ->where('establishment_uuid', $establishmentUuid)
-            ->visibleTo($user);
+        $totalAppointments = Appointment::where('establishment_uuid', $establishmentUuid)->count();
 
-        $totalAppointments = (clone $baseQuery)->count();
-
-        $pendingAppointments = (clone $baseQuery)
+        $pendingAppointments = Appointment::where('establishment_uuid', $establishmentUuid)
             ->where('status', AppointmentStatus::PENDING->value)
             ->count();
 
-        $confirmedAppointments = (clone $baseQuery)
+        $confirmedAppointments = Appointment::where('establishment_uuid', $establishmentUuid)
             ->where('status', AppointmentStatus::COMPLETED->value)
             ->count();
 
-        $cancelledAppointments = (clone $baseQuery)
+        $cancelledAppointments = Appointment::where('establishment_uuid', $establishmentUuid)
             ->where('status', AppointmentStatus::CANCELLED->value)
             ->count();
 
-        $appointmentsLastMonth = (clone $baseQuery)
+        $appointmentsLastMonth = Appointment::where('establishment_uuid', $establishmentUuid)
             ->where('created_at', '<', now()->startOfMonth())
             ->count();
 
@@ -133,7 +123,7 @@ class DashboardStatisticsController extends Controller
                 'pending'   => $pendingAppointments,
                 'confirmed' => $confirmedAppointments,
                 'cancelled' => $cancelledAppointments,
-            ],
+            ]
         ]);
     }
 
@@ -147,11 +137,8 @@ class DashboardStatisticsController extends Controller
     public function getInvoiceStats(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $user = $request->user() ?? auth()->user();
 
-        $baseQuery = Invoice::query()
-            ->where('establishment_uuid', $establishmentUuid)
-            ->visibleTo($user);
+        $baseQuery = Invoice::where('establishment_uuid', $establishmentUuid);
 
         $totalInvoices = (clone $baseQuery)->count();
 
@@ -168,7 +155,7 @@ class DashboardStatisticsController extends Controller
             'data' => [
                 'total'  => $totalInvoices,
                 'growth' => $growthRate,
-            ],
+            ]
         ]);
     }
 
@@ -183,13 +170,12 @@ class DashboardStatisticsController extends Controller
     {
         $auth = auth()->user();
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth?->establishment_uuid;
+        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
 
         $rows = Payment::query()
             ->leftJoin('regulation_methods', 'payments.regulation_methods_uuid', '=', 'regulation_methods.uuid')
             ->where('payments.establishment_uuid', $establishmentUuid)
             ->where('payments.status', '!=', 'cancelled')
-            ->whereNull('payments.deleted_at')
             ->selectRaw("
             COALESCE(regulation_methods.uuid, 'unknown') as method_uuid,
             COALESCE(regulation_methods.name, 'Non défini') as label,
@@ -205,7 +191,6 @@ class DashboardStatisticsController extends Controller
 
         $data = $rows->map(function ($row) use ($grandTotal) {
             $amount = (float) $row->total_amount;
-
             return [
                 'method_uuid'  => $row->method_uuid,
                 'label'        => $row->label,
@@ -267,7 +252,6 @@ class DashboardStatisticsController extends Controller
     public function getRevenueEvolution(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $user = $request->user() ?? auth()->user();
 
         $period = $request->query('period', '30d');
         [$unit, $count] = match ($period) {
@@ -299,7 +283,6 @@ class DashboardStatisticsController extends Controller
         $previousStart = $shift($start, -$count);
 
         $invoices = Invoice::where('establishment_uuid', $establishmentUuid)
-            ->visibleTo($user)
             ->whereIn('regulated', [
                 StateFacture::IN_PROGRESS->value,
                 StateFacture::PAID->value,
@@ -358,7 +341,6 @@ class DashboardStatisticsController extends Controller
     public function getTopPrestations(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $user = $request->user() ?? auth()->user();
 
         $start = match ($request->query('period', '30d')) {
             '7d'    => now()->subDays(6)->startOfDay(),
@@ -426,10 +408,8 @@ class DashboardStatisticsController extends Controller
     public function getAverageBasketStats(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $user = $request->user() ?? auth()->user();
 
         $paidInvoices = Invoice::with('items')
-            ->visibleTo($user)
             ->where('establishment_uuid', $establishmentUuid)
             ->whereIn('regulated', [2, 3])
             ->get();
