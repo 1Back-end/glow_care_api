@@ -11,6 +11,8 @@ return new class extends Migration
      */
     public function up(): void
     {
+        Schema::dropIfExists('expenses');
+
         Schema::create('expenses', function (Blueprint $table) {
             $table->uuid('uuid')->primary();
             $table->string('code')->unique();
