@@ -183,13 +183,13 @@ class DashboardStatisticsController extends Controller
     {
         $auth = auth()->user();
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
+        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth?->establishment_uuid;
 
         $rows = Payment::query()
             ->leftJoin('regulation_methods', 'payments.regulation_methods_uuid', '=', 'regulation_methods.uuid')
             ->where('payments.establishment_uuid', $establishmentUuid)
             ->where('payments.status', '!=', 'cancelled')
-            ->visibleTo($auth)
+            ->whereNull('payments.deleted_at')
             ->selectRaw("
             COALESCE(regulation_methods.uuid, 'unknown') as method_uuid,
             COALESCE(regulation_methods.name, 'Non défini') as label,
@@ -369,7 +369,6 @@ class DashboardStatisticsController extends Controller
         };
 
         $rows = InvoiceItem::query()
-            ->visibleTo($user)
             ->join('invoices', 'invoices.uuid', '=', 'invoices_items.invoices_uuid')
             ->join('prestations', 'prestations.uuid', '=', 'invoices_items.prestation_uuid')
             ->where('invoices_items.establishment_uuid', $establishmentUuid)
