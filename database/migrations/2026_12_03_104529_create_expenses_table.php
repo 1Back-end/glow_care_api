@@ -20,9 +20,10 @@ return new class extends Migration
                 ->constrained('expense_categories', 'uuid')
                 ->nullOnDelete();
 
-            $table->foreignUuid('regulation_methods_uuid')
-                ->nullable()
-                ->constrained('regulation_methods', 'uuid')
+            $table->string('regulation_methods_uuid', 36)->nullable();
+            $table->foreign('regulation_methods_uuid')
+                ->references('uuid')
+                ->on('regulation_methods')
                 ->nullOnDelete();
 
             $table->foreignUuid('establishment_uuid')
