@@ -267,6 +267,7 @@ class DashboardStatisticsController extends Controller
     public function getRevenueEvolution(Request $request)
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $user = $request->user() ?? auth()->user();
 
         $period = $request->query('period', '30d');
         [$unit, $count] = match ($period) {
