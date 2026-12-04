@@ -29,6 +29,18 @@ class ExtractPermissions extends Command
             'description' => "Activer l'abonnement de mes établissements.",
             'category' => "Demandes d'abonnements",
         ],
+        'EstablishmentActivationController::licences' => [
+            'description' => "Afficher les informations d'abonnement de mes établissements (formule, expiration, jours restants).",
+            'category'    => "Demandes d'abonnements",
+        ],
+        'DashboardController::index' => [
+            'description' => "Accéder au tableau de bord et consulter les statistiques.",
+            'category'    => "Paramétrage et accès",
+        ],
+        'SettingController::index' => [
+            'description' => "Accéder au module de paramétrage et gérer les configurations.",
+            'category'    => "Paramétrage et accès",
+        ],
     ];
 
     public function handle(): void

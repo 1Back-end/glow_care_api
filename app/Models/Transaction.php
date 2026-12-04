@@ -50,16 +50,28 @@ class Transaction extends Model
     {
         static::creating(function (Transaction $transaction) {
             if (empty($transaction->reference)) {
-                $last = static::withTrashed()
-                    ->orderByDesc('created_at')
-                    ->first();
+                $lastReference = static::withTrashed()
+                    ->where('reference', 'like', 'TRX-%')
+                    ->orderByDesc('reference')
+                    ->value('reference');
 
                 $nextNumber = 1;
-                if ($last && preg_match('/(\d+)$/', $last->reference, $matches)) {
+                if ($lastReference && preg_match('/(\d+)$/', $lastReference, $matches)) {
                     $nextNumber = ((int) $matches[1]) + 1;
                 }
 
-                $transaction->reference = 'TRX-' . str_pad((string) $nextNumber, 6, '0', STR_PAD_LEFT);
+                do {
+                    $candidate = 'TRX-' . str_pad((string) $nextNumber, 6, '0', STR_PAD_LEFT);
+                    $exists = static::withTrashed()
+                        ->where('reference', $candidate)
+                        ->exists();
+
+                    if ($exists) {
+                        $nextNumber++;
+                    }
+                } while ($exists);
+
+                $transaction->reference = $candidate;
             }
 
             if (empty($transaction->transaction_date)) {
@@ -119,5 +131,10 @@ class Transaction extends Model
     public function transactionable(): MorphTo
     {
         return $this->morphTo();
+    }
+
+    public function scopeVisibleTo($query, ?User $user)
+    {
+        return $query->when($user?->is_sub_user, fn ($q) => $q->where('user_id', $user->id));
     }
 }

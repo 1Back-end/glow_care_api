@@ -71,7 +71,7 @@ class PrestationController extends Controller
                 });
             });
 
-        $prestations = $query->orderBy('created_at', 'desc')
+        $prestations = $query->orderBy('name', 'asc')
             ->paginate($perPage, ['*'], 'page', $page);
 
         return response()->json([

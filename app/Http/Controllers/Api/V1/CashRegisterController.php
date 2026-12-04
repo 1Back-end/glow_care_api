@@ -426,6 +426,7 @@ class CashRegisterController extends Controller
             ->where('establishment_uuid', $establishmentUuid)
             ->where('user_id', $auth->id)
             ->where('is_active', true)
+            ->where('type', '!=', 'main')
             ->first();
 
         if (!$cashRegister) {

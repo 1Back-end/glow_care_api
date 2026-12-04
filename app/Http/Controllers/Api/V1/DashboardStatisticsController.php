@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\AppointmentStatus;
 use App\Enums\CashRegisterStatus;
+use App\Enums\ExpenseStatusEnum;
 use App\Enums\StateFacture;
 use App\Enums\TransactionStatus;
 use App\Enums\TransactionType;
@@ -11,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Appointment;
 use App\Models\CashRegister;
 use App\Models\Client;
+use App\Models\Expense;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\Owner;
@@ -491,7 +493,7 @@ class DashboardStatisticsController extends Controller
     public function RecentActivity(Request $request): JsonResponse
     {
         $establishmentUuid = $request->header('X-Establishment-Uuid');
-        $limit = max(1, min((int) $request->get('limit', 1), 10));
+        $limit = max(1, min((int) $request->get('limit', 1), 20));
         $maxAppointments = 1;
 
         $clients = Client::where('establishment_uuid', $establishmentUuid)
@@ -565,24 +567,22 @@ class DashboardStatisticsController extends Controller
             ->get()
             ->map(function (Invoice $invoice) {
                 $createdAt = Carbon::parse($invoice->created_at);
-                $clientName = $invoice->client?->full_name;
-                $stateLabel = $invoice->regulated instanceof \BackedEnum
-                    ? $invoice->regulated->value
-                    : ($invoice->regulated?->name ?? null);
+                $clientName = $invoice->client?->full_name ?: 'Client';
+                $reference = $invoice->code ? "Réf. {$invoice->code}" : 'Nouvelle facture';
 
-                $subtitle = $clientName
-                    ? "Client : {$clientName}"
-                    : ($invoice->code ? "Réf : {$invoice->code}" : 'Facture');
+                $rawState = $invoice->state ?? $invoice->regulated ?? null;
+                $stateLabel = StateFacture::safeLabel($rawState);
 
-                if ($stateLabel) {
-                    $subtitle .= " ({$stateLabel})";
+                $subtitle = "{$reference} — {$clientName}";
+                if ($stateLabel !== '') {
+                    $subtitle .= " • {$stateLabel}";
                 }
 
                 return [
                     'uuid'       => 'invoice-' . $invoice->uuid,
                     'type'       => 'invoice',
                     'priority'   => 4,
-                    'title'      => 'Facture',
+                    'title'      => 'Nouvelle facture',
                     'subtitle'   => $subtitle,
                     'time_label' => $createdAt->format('H\hi'),
                     'timestamp'  => $createdAt->toIso8601String(),
@@ -591,10 +591,44 @@ class DashboardStatisticsController extends Controller
                 ];
             });
 
+        $expenses = Expense::where('establishment_uuid', $establishmentUuid)
+            ->latest('created_at')
+            ->take($limit)
+            ->get()
+            ->map(function (Expense $expense) {
+                $createdAt = Carbon::parse($expense->created_at);
+                $expenseLabel = $expense->label ?: 'Nouvelle dépense';
+                $amountFormatted = $expense->amount !== null
+                    ? number_format((float) $expense->amount, 0, ',', ' ')
+                    : null;
+
+                $subtitle = $amountFormatted
+                    ? "Montant : {$amountFormatted}"
+                    : ($expense->description ? \Illuminate\Support\Str::limit($expense->description, 50) : 'Dépense enregistrée');
+
+                $statusLabel = ExpenseStatusEnum::safeLabel($expense->status);
+                if ($statusLabel !== '') {
+                    $subtitle .= " • {$statusLabel}";
+                }
+
+                return [
+                    'uuid'       => 'expense-' . $expense->uuid,
+                    'type'       => 'expense',
+                    'priority'   => 5,
+                    'title'      => $expenseLabel,
+                    'subtitle'   => $subtitle,
+                    'time_label' => $createdAt->format('H\hi'),
+                    'timestamp'  => $createdAt->toIso8601String(),
+                    'sort_ts'    => $createdAt->timestamp,
+                    'route_uuid' => $expense->uuid,
+                ];
+            });
+
         $activities = $clients
             ->concat($appointments)
             ->concat($prestations)
             ->concat($invoices)
+            ->concat($expenses)
             ->sort(function ($a, $b) {
                 if ($a['sort_ts'] === $b['sort_ts']) {
                     return $a['priority'] <=> $b['priority'];
@@ -644,6 +678,7 @@ class DashboardStatisticsController extends Controller
         $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $user?->establishment_uuid;
 
         $baseQuery = Transaction::query()
+            ->visibleTo($request->user())
             ->when($establishmentUuid, fn ($q) => $q->where('establishment_uuid', $establishmentUuid))
             ->where('transaction_date', '>=', $startDate)
             ->when(!empty($validated['type']), fn ($q) => $q->where('type', $validated['type']))
@@ -709,6 +744,7 @@ class DashboardStatisticsController extends Controller
         $establishmentUuid = $request->header('X-Establishment-Uuid') ?? auth()->user()?->establishment_uuid;
 
         $total = Transaction::query()
+            ->visibleTo($request->user())
             ->when($establishmentUuid, fn ($q) => $q->where('establishment_uuid', $establishmentUuid))
             ->whereBetween('transaction_date', [
                 $targetDate->copy()->startOfDay(),
@@ -789,6 +825,224 @@ class DashboardStatisticsController extends Controller
 
         return response()->json([
             'data' => $data->values(),
+        ]);
+    }
+
+    /**
+     * @param Request $request
+     * @return JsonResponse
+     *
+     * @permission DashboardStatisticsController::dailyExpensesStat
+     * @permission_desc Afficher les statistiques des dépenses du jour et leur évolution
+     */
+    public function dailyExpensesStat(Request $request): JsonResponse
+    {
+        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $now = Carbon::now();
+        $todayStart = $now->copy()->startOfDay();
+        $todayEnd = $now->copy()->endOfDay();
+        $yesterdayStart = $now->copy()->subDay()->startOfDay();
+        $yesterdayEnd = $now->copy()->subDay()->endOfDay();
+
+        $baseQuery = Expense::query()
+            ->where('establishment_uuid', $establishmentUuid)
+            ->where('status', ExpenseStatusEnum::APPROVED->value);
+
+        $todayAmount = (float) (clone $baseQuery)
+            ->whereBetween('created_at', [$todayStart, $todayEnd])
+            ->sum('amount');
+
+        $yesterdayAmount = (float) (clone $baseQuery)
+            ->whereBetween('created_at', [$yesterdayStart, $yesterdayEnd])
+            ->sum('amount');
+
+        if ($yesterdayAmount > 0) {
+            $variationPercent = round((($todayAmount - $yesterdayAmount) / $yesterdayAmount) * 100, 1);
+        } elseif ($todayAmount > 0) {
+            $variationPercent = 100.0;
+        } else {
+            $variationPercent = 0.0;
+        }
+
+        $trend = $variationPercent > 0 ? 'up' : ($variationPercent < 0 ? 'down' : 'flat');
+        $variationLabel = ($variationPercent > 0 ? '+' : '') . rtrim(rtrim(number_format($variationPercent, 1, '.', ''), '0'), '.') . '%';
+
+        $sparkline = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $day = $now->copy()->subDays($i);
+            $daySum = (float) (clone $baseQuery)
+                ->whereBetween('created_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()])
+                ->sum('amount');
+
+            $sparkline[] = [
+                'date'   => $day->format('Y-m-d'),
+                'label'  => $day->format('d/m'),
+                'amount' => $daySum,
+            ];
+        }
+
+        return response()->json([
+            'status' => true,
+            'data'   => [
+                'title'            => 'Dépenses du jour',
+                'amount'           => $todayAmount,
+                'formatted_amount' => number_format($todayAmount, 0, ',', ' ') . ' FCFA',
+                'currency'         => 'FCFA',
+                'variation_percent'=> $variationPercent,
+                'variation_label'  => $variationLabel,
+                'trend'            => $trend,
+                'sparkline'        => $sparkline,
+            ],
+        ]);
+    }
+
+    /**
+     * @param Request $request
+     * @return JsonResponse
+     *
+     * @permission DashboardStatisticsController::dailyRevenueStat
+     * @permission_desc Afficher les statistiques des recettes du jour et leur évolution
+     */
+    public function dailyRevenueStat(Request $request): JsonResponse
+    {
+        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $now = Carbon::now();
+
+        $todayStart = $now->copy()->startOfDay();
+        $todayEnd = $now->copy()->endOfDay();
+        $yesterdayStart = $now->copy()->subDay()->startOfDay();
+        $yesterdayEnd = $now->copy()->subDay()->endOfDay();
+
+        $baseQuery = Payment::query()
+            ->where('payments.status', '!=', 'cancelled')
+            ->whereNull('payments.deleted_at')
+            ->whereHas('invoice', function ($query) use ($establishmentUuid) {
+                $query->where('establishment_uuid', $establishmentUuid)
+                    ->where('regulated', '!=', StateFacture::CANCELLED->value)
+                    ->whereNull('deleted_at');
+            });
+
+        $todayAmount = (float) (clone $baseQuery)
+            ->whereBetween('payments.created_at', [$todayStart, $todayEnd])
+            ->sum('payments.amount');
+
+        $yesterdayAmount = (float) (clone $baseQuery)
+            ->whereBetween('payments.created_at', [$yesterdayStart, $yesterdayEnd])
+            ->sum('payments.amount');
+
+        if ($yesterdayAmount > 0) {
+            $variationPercent = round((($todayAmount - $yesterdayAmount) / $yesterdayAmount) * 100, 1);
+        } elseif ($todayAmount > 0) {
+            $variationPercent = 100.0;
+        } else {
+            $variationPercent = 0.0;
+        }
+
+        $trend = $variationPercent > 0 ? 'up' : ($variationPercent < 0 ? 'down' : 'flat');
+        $variationLabel = ($variationPercent > 0 ? '+' : '')
+            . rtrim(rtrim(number_format($variationPercent, 1, '.', ''), '0'), '.')
+            . '%';
+        $sparkline = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $day = $now->copy()->subDays($i);
+            $daySum = (float) (clone $baseQuery)
+                ->whereBetween('payments.created_at', [$day->copy()->startOfDay(), $day->copy()->endOfDay()])
+                ->sum('payments.amount');
+
+            $sparkline[] = [
+                'date'   => $day->format('Y-m-d'),
+                'label'  => $day->format('d/m'),
+                'amount' => $daySum,
+            ];
+        }
+
+        return response()->json([
+            'status' => true,
+            'data'   => [
+                'title'            => 'Recettes du jour',
+                'amount'           => $todayAmount,
+                'formatted_amount' => number_format($todayAmount, 0, ',', ' ') . ' FCFA',
+                'currency'         => 'FCFA',
+                'variation_percent'=> $variationPercent,
+                'variation_label'  => $variationLabel,
+                'trend'            => $trend,
+                'sparkline'        => $sparkline,
+            ],
+        ]);
+    }
+
+    /**
+     * @param Request $request
+     * @return JsonResponse
+     *
+     * @permission DashboardStatisticsController::revenueExpensesEvolution
+     * @permission_desc Afficher l'évolution des recettes et dépenses sur les 7 derniers jours
+     */
+    public function revenueExpensesEvolution(Request $request): JsonResponse
+    {
+        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $now = Carbon::now()->locale('fr');
+        $startDate = $now->copy()->subDays(6)->startOfDay();
+        $endDate = $now->copy()->endOfDay();
+
+        $revenuesByDay = Payment::query()
+            ->selectRaw('DATE(payments.created_at) as day, SUM(payments.amount) as total')
+            ->where('payments.status', '!=', 'cancelled')
+            ->whereNull('payments.deleted_at')
+            ->whereBetween('payments.created_at', [$startDate, $endDate])
+            ->whereHas('invoice', function ($query) use ($establishmentUuid) {
+                $query->where('establishment_uuid', $establishmentUuid)
+                    ->where('regulated', '!=', StateFacture::CANCELLED->value)
+                    ->whereNull('deleted_at');
+            })
+            ->groupByRaw('DATE(payments.created_at)')
+            ->pluck('total', 'day');
+
+        $expensesByDay = Expense::query()
+            ->selectRaw('DATE(created_at) as day, SUM(amount) as total')
+            ->where('establishment_uuid', $establishmentUuid)
+            ->where('status', ExpenseStatusEnum::APPROVED->value)
+            ->whereBetween('created_at', [$startDate, $endDate])
+            ->groupByRaw('DATE(created_at)')
+            ->pluck('total', 'day');
+
+        $labels = [];
+        $revenues = [];
+        $expenses = [];
+        $series = [];
+
+        for ($i = 6; $i >= 0; $i--) {
+            $day = $now->copy()->subDays($i);
+            $dateKey = $day->format('Y-m-d');
+
+            $dayRevenue = (float) ($revenuesByDay[$dateKey] ?? 0);
+            $dayExpense = (float) ($expensesByDay[$dateKey] ?? 0);
+
+            $shortDay = ucfirst(mb_substr($day->isoFormat('ddd'), 0, 3));
+            $label = "{$shortDay} " . $day->format('d');
+
+            $labels[] = $label;
+            $revenues[] = $dayRevenue;
+            $expenses[] = $dayExpense;
+
+            $series[] = [
+                'date'     => $dateKey,
+                'label'    => $label,
+                'revenues' => $dayRevenue,
+                'expenses' => $dayExpense,
+            ];
+        }
+
+        return response()->json([
+            'status' => true,
+            'data'   => [
+                'title'    => 'Évolution des recettes et dépenses (7 derniers jours)',
+                'currency' => 'FCFA',
+                'labels'   => $labels,
+                'revenues' => $revenues,
+                'expenses' => $expenses,
+                'series'   => $series,
+            ],
         ]);
     }
 }

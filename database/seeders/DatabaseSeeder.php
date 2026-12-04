@@ -14,6 +14,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             InitBDForAllDataSeeder::class,
             CountriesTableSeeder::class,
+            ExpenseCategorySeeder::class,
         ]);
     }
 }

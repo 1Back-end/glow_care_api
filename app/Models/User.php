@@ -47,7 +47,10 @@ class User extends Authenticatable
     ];
 
     protected $casts = [
-        'password_expiated_at' => 'datetime'
+        'password_expiated_at' => 'datetime',
+        'is_super_admin' => 'boolean',
+        'is_sub_user' => 'boolean',
+        'is_client' => 'boolean',
     ];
 
 
