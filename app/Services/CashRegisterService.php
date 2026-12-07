@@ -13,10 +13,35 @@ use App\Notifications\CashRegisterTransferNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CashRegisterService
 {
+    /**
+     * Vérifie si la caisse est la caisse par défaut (code secret par défaut).
+     */
+    public function isDefault(CashRegister $cashRegister): bool
+    {
+        return (bool) ($cashRegister->is_default ?? false);
+    }
+
+    /**
+     * Bloque toute opération si la caisse est marquée is_default = true.
+     *
+     * @throws ValidationException
+     */
+    public function ensureNotDefault(CashRegister $cashRegister): void
+    {
+        if ($this->isDefault($cashRegister)) {
+            throw ValidationException::withMessages([
+                'cash_register' => [
+                    'Cette caisse utilise un code secret par défaut. Veuillez définir votre code secret personnel avant d\'effectuer cette opération.',
+                ],
+            ]);
+        }
+    }
+
     /**
      * Résout et normalise le statut de la caisse vers CashRegisterStatus.
      */
@@ -44,6 +69,85 @@ class CashRegisterService
     }
 
     /**
+     * Définit ou modifie le code secret personnel de la caisse et passe is_default à false.
+     *
+     * @throws ValidationException
+     */
+    public function changeSecretKey(
+        CashRegister $cashRegister,
+        string $newSecretKey,
+        ?string $currentSecretKey = null,
+        ?int $userId = null
+    ): CashRegister {
+        if (!$this->isDefault($cashRegister)) {
+            if ($currentSecretKey === null || trim($currentSecretKey) === '') {
+                throw ValidationException::withMessages([
+                    'current_secret_key' => ['Veuillez renseigner le code secret actuel.'],
+                ]);
+            }
+
+            if (!$this->isValidSecretKey($cashRegister, $currentSecretKey)) {
+                throw ValidationException::withMessages([
+                    'current_secret_key' => ['Le code secret actuel est incorrect.'],
+                ]);
+            }
+        }
+
+        if (mb_strlen(trim($newSecretKey)) < 4) {
+            throw ValidationException::withMessages([
+                'secret_key' => ['Le nouveau code secret doit contenir au moins 4 caractères.'],
+            ]);
+        }
+
+        return DB::transaction(function () use ($cashRegister, $newSecretKey, $userId) {
+            $lockedRegister = CashRegister::where('uuid', $cashRegister->uuid)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedRegister->forceFill([
+                'secret_key' => Hash::make($newSecretKey),
+                'is_default' => false,
+                'updated_by' => $userId ?? $lockedRegister->updated_by,
+            ])->save();
+
+            return $lockedRegister->fresh(['establishment', 'user']);
+        });
+    }
+
+    /**
+     * Réinitialise le code secret en cas d'oubli et remet is_default à true
+     * (ou génère un nouveau code temporaire à personnaliser ensuite).
+     *
+     * @return array{cash_register: CashRegister, temporary_secret_key: string}
+     */
+    public function resetSecretKey(
+        CashRegister $cashRegister,
+        ?string $temporarySecretKey = null,
+        ?int $userId = null
+    ): array {
+        $generatedKey = $temporarySecretKey ?: str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+        $updatedRegister = DB::transaction(function () use ($cashRegister, $generatedKey, $userId) {
+            $lockedRegister = CashRegister::where('uuid', $cashRegister->uuid)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $lockedRegister->forceFill([
+                'secret_key' => Hash::make($generatedKey),
+                'is_default' => true,
+                'updated_by' => $userId ?? $lockedRegister->updated_by,
+            ])->save();
+
+            return $lockedRegister->fresh(['establishment', 'user']);
+        });
+
+        return [
+            'cash_register'        => $updatedRegister,
+            'temporary_secret_key' => $generatedKey,
+        ];
+    }
+
+    /**
      * Vérifie si la caisse est active et ouverte pour facturer / encaisser.
      * Lève une ValidationException si ce n'est pas le cas.
      *
@@ -56,6 +160,8 @@ class CashRegisterService
                 'cash_register' => ['Aucune caisse active n\'est associée pour effectuer une facturation.'],
             ]);
         }
+
+        $this->ensureNotDefault($cashRegister);
 
         $status = $this->resolveStatus($cashRegister);
 
@@ -85,7 +191,7 @@ class CashRegisterService
      */
     public function canInvoice(?CashRegister $cashRegister): bool
     {
-        if (!$cashRegister || !$cashRegister->is_active) {
+        if (!$cashRegister || !$cashRegister->is_active || $this->isDefault($cashRegister)) {
             return false;
         }
 
@@ -99,6 +205,8 @@ class CashRegisterService
      */
     public function open(CashRegister $cashRegister, string $secretKey, ?int $userId): array
     {
+        $this->ensureNotDefault($cashRegister);
+
         if (!$cashRegister->is_active) {
             throw ValidationException::withMessages([
                 'cash_register' => ['Cette caisse est inactive.'],
@@ -169,6 +277,8 @@ class CashRegisterService
      */
     public function pause(CashRegister $cashRegister, ?int $userId): array
     {
+        $this->ensureNotDefault($cashRegister);
+
         if (!$cashRegister->is_active) {
             throw ValidationException::withMessages([
                 'cash_register' => ['Cette caisse est inactive.'],
@@ -219,6 +329,8 @@ class CashRegisterService
      */
     public function resume(CashRegister $cashRegister, string $secretKey, ?int $userId): array
     {
+        $this->ensureNotDefault($cashRegister);
+
         if (!$cashRegister->is_active) {
             throw ValidationException::withMessages([
                 'cash_register' => ['Cette caisse est inactive.'],
@@ -275,6 +387,8 @@ class CashRegisterService
      */
     public function close(CashRegister $cashRegister, string $secretKey, ?int $userId): array
     {
+        $this->ensureNotDefault($cashRegister);
+
         if (!$cashRegister->is_active) {
             throw ValidationException::withMessages([
                 'cash_register' => ['Cette caisse est inactive.'],
@@ -303,6 +417,14 @@ class CashRegisterService
             $lockedRegister = CashRegister::where('uuid', $cashRegister->uuid)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($this->isDefault($lockedRegister)) {
+                throw ValidationException::withMessages([
+                    'cash_register' => [
+                        'Cette caisse utilise un code secret par défaut. Veuillez définir votre code secret personnel avant d\'effectuer cette opération.',
+                    ],
+                ]);
+            }
 
             $currentStatus = $this->resolveStatus($lockedRegister);
             if ($currentStatus === CashRegisterStatus::CLOSED) {
@@ -393,12 +515,14 @@ class CashRegisterService
 
     /**
      * Incrémente le solde de la caisse et de sa session active du jour.
-     * Refuse toute opération si la caisse ou la session est en pause, fermée ou d'un autre jour.
+     * Refuse toute opération si la caisse est par défaut, en pause, fermée ou d'un autre jour.
      *
      * @throws ValidationException
      */
     public function incrementBalance(CashRegister $cashRegister, float $amount, ?int $userId = null): array
     {
+        $this->ensureNotDefault($cashRegister);
+
         $registerStatus = $this->resolveStatus($cashRegister);
 
         if ($registerStatus === CashRegisterStatus::PAUSED) {
@@ -449,9 +573,9 @@ class CashRegisterService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($this->resolveStatus($lockedRegister) !== CashRegisterStatus::OPEN) {
+            if ($this->isDefault($lockedRegister) || $this->resolveStatus($lockedRegister) !== CashRegisterStatus::OPEN) {
                 throw ValidationException::withMessages([
-                    'cash_register' => ['La caisse n\'est pas ouverte et ne peut pas encaisser d\'argent.'],
+                    'cash_register' => ['La caisse n\'est pas ouverte ou utilise encore un code secret par défaut.'],
                 ]);
             }
 
@@ -488,10 +612,9 @@ class CashRegisterService
         ];
     }
 
-
     /**
      * Décrémente le solde de la caisse et de sa session active du jour.
-     * Refuse toute opération si la caisse ou la session est en pause, fermée ou d'un autre jour.
+     * Refuse toute opération si la caisse est par défaut, en pause, fermée ou d'un autre jour.
      *
      * @throws ValidationException
      */
@@ -501,6 +624,8 @@ class CashRegisterService
         ?int $userId = null,
         bool $allowNegativeBalance = false
     ): array {
+        $this->ensureNotDefault($cashRegister);
+
         $registerStatus = $this->resolveStatus($cashRegister);
 
         if ($registerStatus === CashRegisterStatus::PAUSED) {
@@ -551,9 +676,9 @@ class CashRegisterService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($this->resolveStatus($lockedRegister) !== CashRegisterStatus::OPEN) {
+            if ($this->isDefault($lockedRegister) || $this->resolveStatus($lockedRegister) !== CashRegisterStatus::OPEN) {
                 throw ValidationException::withMessages([
-                    'cash_register' => ['La caisse n\'est pas ouverte et ne peut pas effectuer d\'opération.'],
+                    'cash_register' => ['La caisse n\'est pas ouverte ou utilise encore un code secret par défaut.'],
                 ]);
             }
 

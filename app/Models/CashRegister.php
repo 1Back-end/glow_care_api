@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Builder;
 
 class CashRegister extends Model
 {
@@ -40,6 +41,7 @@ class CashRegister extends Model
         'status',
         'user_id',
         'secret_key',
+        'is_default'
     ];
     protected $hidden = [
         'secret_key',
@@ -53,6 +55,7 @@ class CashRegister extends Model
             'initial_balance' => 'decimal:2',
             'current_balance' => 'decimal:2',
             'is_active' => 'boolean',
+            'is_default' => 'boolean',
         ];
     }
 
@@ -115,5 +118,12 @@ class CashRegister extends Model
         return $this->hasOne(CashRegisterSession::class, 'cash_register_uuid', 'uuid')
             ->where('status', 'open')
             ->latestOfMany('opened_at');
+    }
+    public function scopeVisibleTo(Builder $query, ?User $user): Builder
+    {
+        return $query->when(
+            $user?->is_sub_user,
+            fn (Builder $q) => $q->where($this->qualifyColumn('user_id'), $user->id)
+        );
     }
 }

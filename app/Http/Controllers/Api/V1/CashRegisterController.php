@@ -8,13 +8,17 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\StoreCashRegisterRequest;
 use App\Models\CashRegister;
 use App\Models\CashRegisterSession;
+use App\Models\User;
 use App\Models\UserEstablishment;
+use App\Notifications\CashRegisterSecretKeyChangedNotification;
+use App\Notifications\CashRegisterSecretKeyResetNotification;
 use App\Services\CashRegisterService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -51,7 +55,13 @@ class CashRegisterController extends Controller
         $currentUser = auth()->user();
         $establishmentUuid = $request->header('X-Establishment-Uuid');
 
-        $query = CashRegister::with(['establishment:uuid,name', 'user:id,nom_utilisateur', 'creator:id,nom_utilisateur', 'updater:id,nom_utilisateur'])
+        $query = CashRegister::with([
+            'establishment:uuid,name',
+            'user:id,nom_utilisateur',
+            'creator:id,nom_utilisateur',
+            'updater:id,nom_utilisateur'
+        ])
+            ->visibleTo($currentUser)
             ->when($establishmentUuid, function ($q) use ($establishmentUuid) {
                 $q->where('establishment_uuid', $establishmentUuid);
             })
@@ -581,6 +591,123 @@ class CashRegisterController extends Controller
         } catch (ValidationException $e) {
             return $this->transitionErrorResponse($cashRegister, $e);
         }
+    }
+
+    /**
+     * @param Request $request
+     * @param CashRegister $cashRegister
+     * @return \Illuminate\Http\JsonResponse
+     *
+     * @permission CashRegisterController::changeSecretKey
+     * @permission_desc Modifier le code secret d'une caisse
+     */
+    public function changeSecretKey(Request $request, CashRegister $cashRegister): JsonResponse
+    {
+        $user = $request->user() ?? auth()->user();
+
+        if ($user?->is_sub_user && (int) $cashRegister->user_id !== (int) $user->id) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Vous n\'êtes pas autorisé à modifier le code secret de cette caisse.',
+            ], 403);
+        }
+
+        $isDefault = $this->cashRegisterService->isDefault($cashRegister);
+
+        $validated = $request->validate([
+            'current_secret_key' => [$isDefault ? 'nullable' : 'required', 'string'],
+            'secret_key'         => ['required', 'string', 'min:4', 'max:20', 'confirmed'],
+        ], [
+            'current_secret_key.required' => 'Veuillez saisir le code secret actuel.',
+            'secret_key.required'         => 'Veuillez saisir le nouveau code secret.',
+            'secret_key.min'              => 'Le nouveau code secret doit contenir au moins 4 caractères.',
+            'secret_key.confirmed'        => 'La confirmation du code secret ne correspond pas.',
+        ]);
+
+        $updatedRegister = $this->cashRegisterService->changeSecretKey(
+            $cashRegister,
+            $validated['secret_key'],
+            $validated['current_secret_key'] ?? null,
+            $user?->id
+        );
+
+        $recipients = User::whereIn(
+            'id',
+            UserEstablishment::where('establishment_uuid', $updatedRegister->establishment_uuid)->select('user_id')
+        )->get();
+
+        if ($recipients->isNotEmpty()) {
+            $message = "Le code secret de la caisse {$updatedRegister->name} a été modifié.";
+            Notification::send($recipients, new CashRegisterSecretKeyChangedNotification($message, $updatedRegister));
+        }
+
+        return response()->json([
+            'status'  => true,
+            'message' => 'Code secret mis à jour avec succès.',
+            'data'    => $updatedRegister,
+        ]);
+    }
+    /**
+     * @param Request $request
+     * @param CashRegister $cashRegister
+     * @return \Illuminate\Http\JsonResponse
+     *
+     * @permission CashRegisterController::resetSecretKey
+     * @permission_desc Réinitialiser le code secret oublié d'une caisse
+     */
+    public function resetSecretKey(Request $request, CashRegister $cashRegister): JsonResponse
+    {
+        $user = $request->user() ?? auth()->user();
+
+        if ($user?->is_sub_user && (int) $cashRegister->user_id !== (int) $user->id) {
+            return response()->json([
+                'status'  => false,
+                'message' => 'Vous n\'êtes pas autorisé à réinitialiser le code secret de cette caisse.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'password' => ['required', 'string'],
+        ], [
+            'password.required' => 'Veuillez saisir le mot de passe de votre compte pour confirmer.',
+        ]);
+
+        if (!$user || !Hash::check($validated['password'], (string) $user->password)) {
+            throw ValidationException::withMessages([
+                'password' => ['Le mot de passe du compte est incorrect.'],
+            ]);
+        }
+
+        $result = $this->cashRegisterService->resetSecretKey(
+            $cashRegister,
+            null,
+            $user->id
+        );
+
+        $updatedRegister = $result['cash_register'];
+        $temporarySecretKey = $result['temporary_secret_key'];
+
+        $recipients = User::whereIn(
+            'id',
+            UserEstablishment::where('establishment_uuid', $updatedRegister->establishment_uuid)->select('user_id')
+        )->get();
+
+        if ($recipients->isNotEmpty()) {
+            $message = "Le code secret de la caisse {$updatedRegister->name} a été réinitialisé. Nouveau code secret : {$temporarySecretKey}";
+            Notification::send(
+                $recipients,
+                new CashRegisterSecretKeyResetNotification($message, $updatedRegister, $temporarySecretKey)
+            );
+        }
+
+        return response()->json([
+            'status'  => true,
+            'message' => "Code secret réinitialisé. Nouveau code secret : {$temporarySecretKey}. Veuillez définir votre code personnel.",
+            'data'    => [
+                'cash_register'        => $updatedRegister,
+                'temporary_secret_key' => $temporarySecretKey,
+            ],
+        ]);
     }
 
     private function transitionErrorResponse(CashRegister $cashRegister, ValidationException $e): JsonResponse

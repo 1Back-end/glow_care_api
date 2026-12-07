@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Exports\ClientsExport;
-use App\Exports\ProductsExport;
 use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\Establishment;
@@ -11,16 +10,19 @@ use App\Models\User;
 use App\Models\UserEstablishment;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
+use Cloudinary\Cloudinary;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Browsershot\Exceptions\CouldNotTakeBrowsershot;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
+use Illuminate\Support\Facades\File;
 
 /**
  * @permission_category Gestion des clients
@@ -402,10 +404,16 @@ class ClientController extends Controller
     public function printFidelityCard(string $uuid, Request $request)
     {
         $client = Client::where('uuid', $uuid)->firstOrFail();
+        $disk = config('filesystems.default', 'public');
 
         $oldFidelityCard = $client->fidelityCard()->latest()->first();
-        if ($oldFidelityCard) {
-            Storage::disk('public')->delete($oldFidelityCard->path);
+        if ($oldFidelityCard && $oldFidelityCard->path) {
+            try {
+                $oldDisk = $oldFidelityCard->disk ?: $disk;
+                Storage::disk($oldDisk)->delete($oldFidelityCard->path);
+            } catch (Throwable $e) {
+                Log::warning('Impossible de supprimer l\'ancienne carte sur le disque : ' . $e->getMessage());
+            }
             $oldFidelityCard->delete();
         }
 
@@ -423,43 +431,97 @@ class ClientController extends Controller
             'mimetype' => $media ? $media->mimetype : 'image/png',
         ];
 
-        $identifier = $client->code ?? $client->uuid;
-        $folder = 'storage/fidelity-card';
-        $fileName = $identifier . '.pdf';
-        $fullPath = $folder . '/' . $fileName;
+        $identifier = Str::slug($client->code ?? $client->uuid) ?: $client->uuid;
+        $tempFolder = 'storage/fidelity-card';
+        $fileName = time() . '_fidelity_card_' . $identifier . '.pdf';
+        $tempRelativePath = $tempFolder . '/' . $fileName;
+        $localFilePath = public_path($tempRelativePath);
 
         try {
             save_browser_shot_pdf(
                 view: 'pdfs.fidelity-cart',
                 data: $data,
-                folderPath: $folder,
-                path: $fullPath,
+                folderPath: $tempFolder,
+                path: $tempRelativePath,
                 format: 'a6',
                 direction: 'landscape'
             );
         } catch (CouldNotTakeBrowsershot | Throwable $e) {
             Log::error($e->getMessage());
 
-            return \response()->json([
+            return response()->json([
                 'message' => __("Une erreur inattendue est survenue.")
             ], 400);
         }
 
-        $path = 'fidelity-card/' . $fileName;
+        $storagePath = 'fidelity-cards/' . $fileName;
 
-        $client->fidelityCard()->create([
-            'name' => "fidelityCard",
-            'disk' => 'public',
-            'path' => $path,
+        try {
+            if (! File::exists($localFilePath)) {
+                throw new \RuntimeException('Fichier PDF temporaire introuvable : ' . $localFilePath);
+            }
+
+            $uploaded = Storage::disk($disk)->putFileAs(
+                'fidelity-cards',
+                new \Illuminate\Http\File($localFilePath),
+                $fileName
+            );
+
+            if (! $uploaded) {
+                throw new \RuntimeException('Échec de putFileAs sur le disque ' . $disk);
+            }
+
+            $fileUrl = Storage::disk($disk)->url($uploaded);
+        } catch (Throwable $e) {
+            Log::error('Erreur upload carte fidélité sur disque ' . $disk . ' : ' . $e->getMessage());
+            if (File::exists($localFilePath)) {
+                File::delete($localFilePath);
+            }
+
+            return response()->json([
+                'message' => __("Erreur lors de l'envoi de la carte sur Cloudinary.")
+            ], 400);
+        }
+
+        if (File::exists($localFilePath)) {
+            File::delete($localFilePath);
+        }
+
+        // 4. Enregistrement en base
+        $fidelityCard = $client->fidelityCard()->create([
+            'name' => 'fidelityCard',
+            'disk' => $disk,
+            'path' => $uploaded,
             'filename' => $fileName,
-            'mimetype' => 'pdf',
+            'mimetype' => 'application/pdf',
             'extension' => 'pdf',
             'validity' => $validityDays,
             'created_by' => auth()->id(),
         ]);
 
-        return \response()->json([
-            'url' => Storage::disk('public')->url($path)
+        $rawPhone = $client->phone ?: $client->second_phone;
+        $digits = preg_replace('/\D+/', '', $rawPhone);
+
+        $clientName = $client->full_name ?: 'Client';
+        $signature = $establishment?->name ?? 'GlowCare';
+
+        $waMessage = "Bonjour {$clientName},\n\n"
+            . "Voici votre carte de fidélité *{$signature}* (valable *{$validityDays} jours*) :\n"
+            . "{$fileUrl}\n\n"
+            . "Présentez-la lors de vos prochaines visites afin de profiter de vos avantages fidélité.\n\n"
+            . "Cordialement,\n"
+            . $signature;
+
+        $waLink = $digits !== ''
+            ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($waMessage)
+            : null;
+
+        return response()->json([
+            'url' => $fileUrl,
+            'whatsapp_url' => $waLink,
+            'whatsapp_sent' => (bool) $waLink,
+            'is_watsapp' => (bool) $client->is_watsapp,
+            'card' => $fidelityCard,
         ]);
     }
 }
