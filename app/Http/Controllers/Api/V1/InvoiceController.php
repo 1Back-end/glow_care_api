@@ -67,6 +67,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::index
      * @permission_desc Afficher la liste des facturations
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request)
     {
@@ -121,6 +123,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::store
      * @permission_desc Créer une facture
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
@@ -320,6 +324,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::update
      * @permission_desc Mettre à jour une facture
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
@@ -549,6 +555,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::show
      * @permission_desc Afficher les détails d'une facture
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(Request $request, $uuid)
     {
@@ -579,6 +587,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::cancel
      * @permission_desc Annuler une facture
+     * @is_client true
+     * @is_super_admin true
      */
     public function cancel(Request $request, $uuid, LicenseService $licenseService)
     {
@@ -683,6 +693,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::initiatePayment
      * @permission_desc Encaisser une facture
+     * @is_client true
+     * @is_super_admin true
      */
     public function initiatePayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
@@ -917,6 +929,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::cancelPayment
      * @permission_desc Annuler un encaissement
+     * @is_client true
+     * @is_super_admin true
      */
     public function cancelPayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
@@ -1077,6 +1091,8 @@ class InvoiceController extends Controller
      *
      * @permission InvoiceController::updatePayment
      * @permission_desc Modifier un encaissement
+     * @is_client true
+     * @is_super_admin true
      */
     public function updatePayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {

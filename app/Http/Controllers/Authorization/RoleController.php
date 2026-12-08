@@ -16,7 +16,7 @@ use Log;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * @permission_category Gestion des roles
+ * @permission_category Gestion des rôles
  */
 class RoleController extends Controller
 {
@@ -29,7 +29,9 @@ class RoleController extends Controller
      * @return JsonResponse
      *
      * @permission RoleController::index
-     * @permission_desc Liste de tous les roles
+     * @permission_desc Afficher la liste des rôles
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -82,7 +84,9 @@ class RoleController extends Controller
      * @return JsonResponse
      *
      * @permission RoleController::store
-     * @permission_desc Créer un role
+     * @permission_desc Créer un rôle
+     * @is_client true
+     * @is_super_admin true
      * @throws \Throwable
      */
     public function store(RoleRequest $request, LicenseService $licenseService): JsonResponse
@@ -146,7 +150,9 @@ class RoleController extends Controller
      * @return JsonResponse
      *
      * @permission RoleController::show
-     * @permission_desc Afficher un role
+     * @permission_desc Afficher un rôle
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(Role $role)
     {
@@ -161,7 +167,9 @@ class RoleController extends Controller
      * @return JsonResponse
      *
      * @permission RoleController::update
-     * @permission_desc Mise à jour d’un rôle
+     * @permission_desc Modifier un rôle
+     * @is_client true
+     * @is_super_admin true
      * @throws \Throwable
      */
     public function update(RoleRequest $request, Role $role, LicenseService $licenseService): JsonResponse
@@ -238,14 +246,15 @@ class RoleController extends Controller
         }
     }
 
-
     /**
      * @param Role $role
      * @param int $activate
      * @return JsonResponse
      *
      * @permission RoleController::activate
-     * @permission_desc Désactiver / Activer un rôle
+     * @permission_desc Activer/Désactiver un rôle
+     * @is_client true
+     * @is_super_admin true
      */
     public function activate(Role $role, int $activate): JsonResponse
     {
@@ -258,24 +267,4 @@ class RoleController extends Controller
         ]);
     }
 
-    /**
-     * @param Role $role
-     * @param User $user
-     * @param int $activate
-     * @return JsonResponse
-     *
-     * @permission RoleController::activateRoleToUser
-     * @permission_desc Activate / Désactiver un rôle à un utilisateur
-     */
-    public function activateRoleToUser(Role $role, User $user, int $activate)
-    {
-        $role->permissions()->updateExistingPivot($user->id, [
-            'active' => $activate,
-            'updated_by' => auth()->id()
-        ]);
-
-        return \response()->json([
-            'message' => __("Le rôle a été " . $activate ? 'activé' : 'désactivé' . " avec succès pour cet utilisateur !"),
-        ]);
-    }
 }

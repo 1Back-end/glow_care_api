@@ -39,6 +39,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getClientStats
      * @permission_desc Afficher les statistiques et la croissance des clients
+     * @is_client true
+     * @is_super_admin true
      */
     public function getClientStats(Request $request)
     {
@@ -69,6 +71,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getOwnersCount
      * @permission_desc Afficher le nombre total de propriétaires actifs
+     * @is_client false
+     * @is_super_admin true
      */
     public function getOwnersCount(Request $request)
     {
@@ -88,6 +92,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getAppointmentStats
      * @permission_desc Afficher le nombre total de rendez-vous actifs
+     * @is_client true
+     * @is_super_admin true
      */
     public function getAppointmentStats(Request $request): JsonResponse
     {
@@ -133,6 +139,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getInvoiceStats
      * @permission_desc Afficher le nombre total de prestations
+     * @is_client true
+     * @is_super_admin true
      */
     public function getInvoiceStats(Request $request)
     {
@@ -165,6 +173,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getPaymentsByRegulationMethod
      * @permission_desc Afficher les paiements par mode de règlements
+     * @is_client true
+     * @is_super_admin true
      */
     public function getPaymentsByRegulationMethod(Request $request)
     {
@@ -216,6 +226,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getCashRegisterStats
      * @permission_desc Afficher le nombre de caisses
+     * @is_client true
+     * @is_super_admin true
      */
     public function getCashRegisterStats(Request $request)
     {
@@ -248,6 +260,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getRevenueEvolution
      * @permission_desc Afficher l'évolution du chiffre d'affaires
+     * @is_client true
+     * @is_super_admin true
      */
     public function getRevenueEvolution(Request $request)
     {
@@ -337,6 +351,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getTopPrestations
      * @permission_desc Afficher les prestations les plus demandées
+     * @is_client true
+     * @is_super_admin true
      */
     public function getTopPrestations(Request $request)
     {
@@ -404,6 +420,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::getAverageBasketStats
      * @permission_desc Afficher les statistiques du panier moyen
+     * @is_client true
+     * @is_super_admin true
      */
     public function getAverageBasketStats(Request $request)
     {
@@ -452,6 +470,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::today
      * @permission_desc Afficher les rendez-vous du jour
+     * @is_client true
+     * @is_super_admin true
      */
     public function today(Request $request)
     {
@@ -489,6 +509,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::RecentActivity
      * @permission_desc Afficher les activités récentes
+     * @is_client true
+     * @is_super_admin true
      */
     public function RecentActivity(Request $request): JsonResponse
     {
@@ -655,6 +677,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::byPeriod
      * @permission_desc Afficher la liste des transactions
+     * @is_client true
+     * @is_super_admin true
      */
     public function byPeriod(Request $request): JsonResponse
     {
@@ -730,6 +754,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::todayTransactionsCount
      * @permission_desc Afficher le nombre de transactions par jour
+     * @is_client true
+     * @is_super_admin true
      */
     public function todayTransactionsCount(Request $request): JsonResponse
     {
@@ -765,6 +791,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::openToday
      * @permission_desc Afficher la liste des caisses ouvertes du jour
+     * @is_client true
+     * @is_super_admin true
      */
     public function openToday(Request $request): JsonResponse
     {
@@ -834,6 +862,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::dailyExpensesStat
      * @permission_desc Afficher les statistiques des dépenses du jour et leur évolution
+     * @is_client true
+     * @is_super_admin true
      */
     public function dailyExpensesStat(Request $request): JsonResponse
     {
@@ -902,6 +932,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::dailyRevenueStat
      * @permission_desc Afficher les statistiques des recettes du jour et leur évolution
+     * @is_client true
+     * @is_super_admin true
      */
     public function dailyRevenueStat(Request $request): JsonResponse
     {
@@ -977,6 +1009,8 @@ class DashboardStatisticsController extends Controller
      *
      * @permission DashboardStatisticsController::revenueExpensesEvolution
      * @permission_desc Afficher l'évolution des recettes et dépenses sur les 7 derniers jours
+     * @is_client true
+     * @is_super_admin true
      */
     public function revenueExpensesEvolution(Request $request): JsonResponse
     {

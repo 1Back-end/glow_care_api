@@ -32,6 +32,8 @@ class EstablishmentController extends Controller
      *
      * @permission EstablishmentController::index
      * @permission_desc Afficher la liste des établissements
+     * @is_client false
+     * @is_super_admin true
      */
     public function index(Request $request)
     {
@@ -41,14 +43,11 @@ class EstablishmentController extends Controller
         $currentUser = auth()->user();
 
         $query = Establishment::with(['creator:id,nom_utilisateur', 'updater:id,nom_utilisateur', 'availabilityDays','owner','license','activeActivation'])
-            ->when(!$currentUser?->is_super_admin, function ($q) use ($currentUser, $establishmentUuid) {
-                $q->whereHas('users', function ($userQuery) use ($currentUser) {
-                    $userQuery->where('users.id', $currentUser->id);
-                });
+            ->when(! $currentUser?->is_super_admin && $currentUser, function ($q) use ($currentUser) {
+                $userEstablishmentUuids = UserEstablishment::where('user_id', $currentUser->id)
+                    ->pluck('establishment_uuid');
 
-                if ($establishmentUuid) {
-                    $q->where('uuid', $establishmentUuid);
-                }
+                $q->whereIn('uuid', $userEstablishmentUuids);
             })
             ->when($request->has('is_active'), function ($query) use ($request) {
                 $query->where('is_active', filter_var($request->input('is_active'), FILTER_VALIDATE_BOOLEAN));
@@ -83,6 +82,8 @@ class EstablishmentController extends Controller
      *
      * @permission EstablishmentController::store
      * @permission_desc Créer un établissement
+     * @is_client false
+     * @is_super_admin true
      */
     public function store(Request $request)
     {
@@ -218,6 +219,8 @@ class EstablishmentController extends Controller
      *
      * @permission EstablishmentController::update
      * @permission_desc Mettre à jour établissement
+     * @is_client false
+     * @is_super_admin true
      */
     public function update(Request $request, $uuid)
     {
@@ -376,6 +379,8 @@ class EstablishmentController extends Controller
      *
      * @permission EstablishmentController::updateStatus
      * @permission_desc Activer/Désactiver un établissement
+     * @is_client false
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, $uuid)
     {
@@ -412,6 +417,8 @@ class EstablishmentController extends Controller
      *
      * @permission EstablishmentController::show
      * @permission_desc Afficher les détails d'un établissement
+     * @is_client false
+     * @is_super_admin true
      */
     public function show($uuid)
     {

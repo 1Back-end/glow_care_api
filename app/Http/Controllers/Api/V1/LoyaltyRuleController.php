@@ -27,6 +27,8 @@ class LoyaltyRuleController extends Controller
      *
      * @permission LoyaltyRuleController::index
      * @permission_desc Afficher la liste des règles de fidélité
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -70,7 +72,9 @@ class LoyaltyRuleController extends Controller
      * @return JsonResponse
      *
      * @permission LoyaltyRuleController::store
-     * @permission_desc Créer lees règles de fidélité
+     * @permission_desc Créer une règle de fidélité
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request,LicenseService $licenseService): JsonResponse
     {
@@ -113,7 +117,9 @@ class LoyaltyRuleController extends Controller
      * @return JsonResponse
      *
      * @permission LoyaltyRuleController::show
-     * @permission_desc Afficher les détails d'une règle de fidélité
+     * @permission_desc Afficher le détails d'une règle de fidélité
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(string $uuid): JsonResponse
     {
@@ -132,7 +138,9 @@ class LoyaltyRuleController extends Controller
      * @return JsonResponse
      *
      * @permission LoyaltyRuleController::update
-     * @permission_desc Mettre à jour les règles de fidélité
+     * @permission_desc Modifier une règle de fidélité
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, string $uuid,LicenseService $licenseService): JsonResponse
     {
@@ -184,7 +192,9 @@ class LoyaltyRuleController extends Controller
      * @return JsonResponse
      *
      * @permission LoyaltyRuleController::updateStatus
-     * @permission_desc Activer/Désactiver les règles de fidélité
+     * @permission_desc Activer/Désactiver une règle de fidélité
+     * @is_client true
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, string $uuid,LicenseService $licenseService): JsonResponse
     {

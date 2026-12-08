@@ -41,6 +41,8 @@ class ExpenseController extends Controller
      *
      * @permission ExpenseController::index
      * @permission_desc Afficher la liste des dépenses
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -111,6 +113,8 @@ class ExpenseController extends Controller
      *
      * @permission ExpenseController::store
      * @permission_desc Créer une dépense
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request, LicenseService $licenseService): JsonResponse
     {
@@ -197,12 +201,15 @@ class ExpenseController extends Controller
         ], 201);
     }
 
+
     /**
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse
      *
      * @permission ExpenseController::show
-     * @permission_desc Afficher le détail d'une dépense
+     * @permission_desc Afficher le détails d'une dépense
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(Request $request, string $uuid): JsonResponse
     {
@@ -256,6 +263,8 @@ class ExpenseController extends Controller
      *
      * @permission ExpenseController::update
      * @permission_desc Modifier une dépense
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, string $uuid): JsonResponse
     {
@@ -369,6 +378,8 @@ class ExpenseController extends Controller
      *
      * @permission ExpenseController::validateExpense
      * @permission_desc Approuver une dépense
+     * @is_client true
+     * @is_super_admin true
      */
     public function validateExpense(Request $request, string $uuid): JsonResponse
     {
@@ -487,6 +498,8 @@ class ExpenseController extends Controller
      *
      * @permission ExpenseController::cancelExpense
      * @permission_desc Annuler une dépense
+     * @is_client true
+     * @is_super_admin true
      */
     public function cancelExpense(Request $request, string $uuid): JsonResponse
     {

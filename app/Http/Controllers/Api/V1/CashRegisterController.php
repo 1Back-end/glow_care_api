@@ -52,6 +52,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::index
      * @permission_desc Afficher la liste des caisses
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request)
     {
@@ -114,6 +116,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::store
      * @permission_desc Créer une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request, LicenseService $licenseService): JsonResponse
     {
@@ -220,6 +224,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::update
      * @permission_desc Modifier une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, string $uuid, LicenseService $licenseService): JsonResponse
     {
@@ -358,6 +364,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::updateStatus
      * @permission_desc Activer/Désactiver une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, string $uuid, LicenseService $licenseService): JsonResponse
     {
@@ -414,6 +422,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::show
      * @permission_desc Afficher les détails d'une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(Request $request, string $uuid, LicenseService $licenseService): JsonResponse
     {
@@ -458,11 +468,13 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::getByUserAndEstablishment
      * @permission_desc Afficher les caisses par utilisateur
+     * @is_client true
+     * @is_super_admin true
      */
     public function getByUserAndEstablishment(Request $request): JsonResponse
     {
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
 
+        $establishmentUuid = $request->header('X-Establishment-Uuid');
         $auth = auth()->user();
 
         $cashRegister = CashRegister::with([
@@ -476,11 +488,12 @@ class CashRegisterController extends Controller
             ->where('type', '!=', 'main')
             ->first();
 
-        if (!$cashRegister) {
+        if (! $cashRegister) {
             return response()->json([
                 'status'  => false,
+                'message' => 'Aucune caisse active n\'est associée à cet utilisateur pour cet établissement.',
                 'data'    => null,
-            ], 404);
+            ], 200);
         }
 
         $session = $cashRegister->activeSession;
@@ -497,12 +510,12 @@ class CashRegisterController extends Controller
         return response()->json([
             'status' => true,
             'data'   => [
-                'cash_register'    => $cashRegister,
-                'active_session'   => $session,
-                'is_open'          => (bool) $session,
-                'current_balance'  => $currentBalance,
-                'variation_percent'=> $variationPercent,
-                'opened_since'     => $session?->opened_at
+                'cash_register'     => $cashRegister,
+                'active_session'    => $session,
+                'is_open'           => (bool) $session,
+                'current_balance'   => $currentBalance,
+                'variation_percent' => $variationPercent,
+                'opened_since'      => $session?->opened_at
                     ? $session->opened_at->format('H\hi')
                     : null,
             ],
@@ -515,6 +528,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::open
      * @permission_desc Ouvrir une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function open(Request $request, string $uuid): JsonResponse
     {
@@ -557,6 +572,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::pause
      * @permission_desc Mettre la caisse en pause
+     * @is_client true
+     * @is_super_admin true
      */
     public function pause(Request $request, string $uuid): JsonResponse
     {
@@ -593,6 +610,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::resume
      * @permission_desc Reouvrir la caisse en pause
+     * @is_client true
+     * @is_super_admin true
      */
     public function resume(Request $request, string $uuid): JsonResponse
     {
@@ -631,6 +650,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::close
      * @permission_desc Fermer la caisse en pause
+     * @is_client true
+     * @is_super_admin true
      */
     public function close(Request $request, string $uuid): JsonResponse
     {
@@ -673,6 +694,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::changeSecretKey
      * @permission_desc Modifier le code secret d'une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function changeSecretKey(Request $request, CashRegister $cashRegister): JsonResponse
     {
@@ -736,6 +759,8 @@ class CashRegisterController extends Controller
      *
      * @permission CashRegisterController::resetSecretKey
      * @permission_desc Réinitialiser le code secret oublié d'une caisse
+     * @is_client true
+     * @is_super_admin true
      */
     public function resetSecretKey(Request $request, CashRegister $cashRegister): JsonResponse
     {

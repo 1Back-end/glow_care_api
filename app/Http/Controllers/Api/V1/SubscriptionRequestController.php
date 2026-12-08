@@ -44,6 +44,8 @@ class SubscriptionRequestController extends Controller
      *
      * @permission SubscriptionRequestController::index
      * @permission_desc Afficher la liste des demandes d'abonnements
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request)
     {
@@ -91,6 +93,8 @@ class SubscriptionRequestController extends Controller
      *
      * @permission SubscriptionRequestController::store
      * @permission_desc Effectuer une demande d'abonnement
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request)
     {
@@ -149,6 +153,8 @@ class SubscriptionRequestController extends Controller
      *
      * @permission SubscriptionRequestController::update
      * @permission_desc Modifier une demande d'abonnement
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, $uuid)
     {
@@ -208,6 +214,8 @@ class SubscriptionRequestController extends Controller
      *
      * @permission SubscriptionRequestController::updateStatus
      * @permission_desc Changer le statut d'une demande d'abonnement
+     * @is_client false
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, $uuid)
     {
@@ -362,7 +370,9 @@ class SubscriptionRequestController extends Controller
      * @return JsonResponse
      *
      * @permission SubscriptionRequestController::show
-     * @permission_desc Afficher les détails d'une demande d'abonnement
+     * @permission_desc Afficher le détail d'une demande d'abonnement
+     * @is_client true
+     * @is_super_admin true
      */
     public function show($uuid)
     {

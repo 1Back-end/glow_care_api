@@ -10,7 +10,7 @@ use Spatie\Permission\PermissionRegistrar;
 
 class Permission extends \Spatie\Permission\Models\Permission
 {
-    use UpdatingUser;
+    use UpdatingUser,SoftDeletes;
 
 
     public function roles(): BelongsToMany

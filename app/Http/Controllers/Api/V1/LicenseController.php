@@ -26,6 +26,8 @@ class LicenseController extends Controller
      *
      * @permission LicenseController::index
      * @permission_desc Afficher la liste des certificats de licence
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -57,6 +59,8 @@ class LicenseController extends Controller
      *
      * @permission LicenseController::store
      * @permission_desc Créer un certificat de licence
+     * @is_client false
+     * @is_super_admin true
      */
     public function store(Request $request): JsonResponse
     {
@@ -85,6 +89,8 @@ class LicenseController extends Controller
      *
      * @permission LicenseController::update
      * @permission_desc Mettre à jour un certificat de licence
+     * @is_client false
+     * @is_super_admin true
      */
     public function update(Request $request, string $uuid): JsonResponse
     {
@@ -116,6 +122,8 @@ class LicenseController extends Controller
      *
      * @permission LicenseController::show
      * @permission_desc Mettre à jour un certificat de licence
+     * @is_client false
+     * @is_super_admin true
      */
     public function show(string $uuid): JsonResponse
     {
@@ -138,6 +146,8 @@ class LicenseController extends Controller
      *
      * @permission LicenseController::updateStatus
      * @permission_desc Activer/Désactiver un certificat de licence
+     * @is_client false
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, string $uuid): JsonResponse
     {

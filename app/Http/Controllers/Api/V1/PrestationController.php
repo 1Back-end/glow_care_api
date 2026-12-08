@@ -42,6 +42,8 @@ class PrestationController extends Controller
      *
      * @permission PrestationController::index
      * @permission_desc Afficher la liste des prestations
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -93,6 +95,8 @@ class PrestationController extends Controller
      *
      * @permission PrestationController::store
      * @permission_desc Créer une prestation
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request, LicenseService $licenseService): JsonResponse
     {
@@ -185,6 +189,8 @@ class PrestationController extends Controller
      *
      * @permission PrestationController::update
      * @permission_desc Modifier une prestation
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, LicenseService $licenseService, $uuid): JsonResponse
     {
@@ -288,7 +294,9 @@ class PrestationController extends Controller
      * @return JsonResponse
      *
      * @permission PrestationController::show
-     * @permission_desc Afficher les détails d'une prestation
+     * @permission_desc Afficher le détail d'une prestation
+     * @is_client true
+     * @is_super_admin true
      */
     public function show($uuid): JsonResponse
     {
@@ -313,6 +321,8 @@ class PrestationController extends Controller
      *
      * @permission PrestationController::updateStatus
      * @permission_desc Activer/Désactiver une prestation
+     * @is_client true
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, LicenseService $licenseService, $uuid): JsonResponse
     {

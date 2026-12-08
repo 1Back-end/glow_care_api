@@ -10,7 +10,6 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -58,48 +57,33 @@ class PermissionController extends Controller
      *
      * @permission PermissionController::permissionsByCategory
      * @permission_desc Afficher les permissions par catégories
+     * @is_client true
+     * @is_super_admin true
      */
     public function permissionsByCategory(Request $request): JsonResponse
     {
         $search = $request->input('search');
         $currentUser = auth()->user();
-        $isSuperAdmin = (bool) $currentUser?->is_super_admin;
-
-        $allowedPermissionIds = [];
-
-        if (! $isSuperAdmin && $currentUser) {
-            $establishmentUuid = $request->input('establishment_uuid')
-                ?: $currentUser->establishment_uuid;
-
-            $roleIds = $request->filled('role_id')
-                ? [(int) $request->input('role_id')]
-                : $currentUser->roles()->pluck('id')->all();
-
-            $allowedPermissionIds = DB::table('role_has_permissions')
-                ->where('active', 1)
-                ->when($establishmentUuid, function ($q) use ($establishmentUuid) {
-                    $q->where('establishment_uuid', $establishmentUuid);
-                })
-                ->when(! empty($roleIds), function ($q) use ($roleIds) {
-                    $q->whereIn('role_id', $roleIds);
-                })
-                ->distinct()
-                ->pluck('permission_id')
-                ->all();
-        }
+        $isSuperAdmin = (bool) ($currentUser?->is_super_admin ?? false);
+        $isClient = (bool) ($currentUser?->is_client ?? false);
 
         $categories = PermissionCategory::query()
-            ->when(! $isSuperAdmin, function ($q) use ($allowedPermissionIds) {
-                $q->where('is_super_admin', false)
-                    ->whereHas('permissions', function ($permQ) use ($allowedPermissionIds) {
-                        $permQ->whereIn('permissions.id', $allowedPermissionIds);
+            ->when(! $isSuperAdmin, function ($q) use ($isClient) {
+                if ($isClient) {
+                    $q->whereHas('permissions', function ($permQ) {
+                        $permQ->where('permissions.is_client', true);
                     });
+                } else {
+                    $q->where('is_super_admin', false);
+                }
             })
-            ->with(['permissions' => function ($query) use ($search, $isSuperAdmin, $allowedPermissionIds) {
+            ->with(['permissions' => function ($query) use ($search, $isSuperAdmin, $isClient) {
                 $query->orderBy('name', 'asc');
 
-                if (! $isSuperAdmin) {
-                    $query->whereIn('permissions.id', $allowedPermissionIds);
+                if ($isSuperAdmin) {
+                    $query->where('permissions.is_super_admin', true);
+                } elseif ($isClient) {
+                    $query->where('permissions.is_client', true);
                 }
 
                 if ($search) {
@@ -123,71 +107,6 @@ class PermissionController extends Controller
         ]);
     }
 
-    /**
-     * @param PermissionRequest $request
-     * @return JsonResponse
-     *
-     * @permission PermissionController::store
-     * @permission_desc Créer une permission
-     */
-    public function store(PermissionRequest $request)
-    {
-        Permission::create($request->validated());
-
-        return response()->json([
-            'message' => __("Permission crée avec succès !")
-        ]);
-    }
-
-    /**
-     * @param Permission $permission
-     * @return JsonResponse
-     *
-     * @permission PermissionController::show
-     * @permission_desc Afficher les détails d'une permission
-     */
-    public function show(Permission $permission)
-    {
-        return response()->json($permission);
-    }
-
-    /**
-     * @param Permission $permission
-     * @param PermissionRequest $request
-     * @return JsonResponse
-     *
-     * @permission PermissionController::update
-     * @permission_desc Modifier une permission
-     */
-    public function update(PermissionRequest $request, Permission $permission)
-    {
-        $data = $permission->system ? $request->except('name') : $request->validated();
-
-        $permission->update($data);
-
-        return response()->json([
-            'message' => __("Permission mis à jour avec succès !")
-        ], Response::HTTP_ACCEPTED);
-    }
-
-    /**
-     * @param Permission $permission
-     * @param int $activate
-     * @return JsonResponse
-     *
-     * @permission PermissionController::activate
-     * @permission_desc Activer / Désactiver une permission
-     */
-    public function activate(Permission $permission, int $activate)
-    {
-        $permission->update([
-            'active' => $activate,
-        ]);
-
-        return \response()->json([
-            'message' => __("Le permission a été " . $activate ? 'activé' : 'désactivé' . " avec succès !"),
-        ]);
-    }
 
     /**
      * @param Permission $permission
@@ -195,7 +114,9 @@ class PermissionController extends Controller
      * @return JsonResponse
      *
      * @permission PermissionController::assignPermissionToRole
-     * @permission_desc Assigner une permission à un ou plusieurs roles
+     * @permission_desc Assigner une permission à un ou plusieurs rôle
+     * @is_client true
+     * @is_super_admin true
      */
     public function assignPermissionToRole(Permission $permission, Request $request)
     {

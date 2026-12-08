@@ -34,6 +34,8 @@ class UserController extends Controller
      *
      * @permission UserController::index
      * @permission_desc Afficher la liste des utilisateurs
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -101,6 +103,8 @@ class UserController extends Controller
      *
      * @permission UserController::store
      * @permission_desc Créer un utilisateur
+     * @is_client true
+     * @is_super_admin true
      * @throws \Throwable
      */
     public function store(UserRequest $request, LicenseService $licenseService): JsonResponse
@@ -203,14 +207,14 @@ class UserController extends Controller
         }
     }
 
-
-
     /**
      * @param User $user
      * @return JsonResponse
      *
      * @permission UserController::show
-     * @permission_desc Afficher les détails d'un utilisateur
+     * @permission_desc Afficher le détail d'un utilisateur
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(User $user): JsonResponse
     {
@@ -229,6 +233,8 @@ class UserController extends Controller
      *
      * @permission UserController::update
      * @permission_desc Modifier un utilisateur
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(UserRequest $request, User $user, LicenseService $licenseService): JsonResponse
     {
@@ -361,6 +367,8 @@ class UserController extends Controller
      *
      * @permission UserController::changeStatus
      * @permission_desc Activer/Désactiver utilisateur
+     * @is_client true
+     * @is_super_admin true
      */
     public function changeStatus(Request $request, User $user): JsonResponse
     {

@@ -51,6 +51,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::index
      * @permission_desc Afficher la liste des clients
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request)
     {
@@ -97,6 +99,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::store
      * @permission_desc Créer un client
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request, LicenseService $licenseService)
     {
@@ -209,6 +213,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::show
      * @permission_desc Afficher les détails d'un client
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(Client $client)
     {
@@ -224,6 +230,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::update
      * @permission_desc Mettre à jour un client
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, LicenseService $licenseService, $uuid)
     {
@@ -352,6 +360,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::updateStatus
      * @permission_desc Activer/Désactiver un client
+     * @is_client true
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, string $uuid,LicenseService $licenseService)
     {
@@ -390,6 +400,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::export
      * @permission_desc Exporter la liste des clients en Excel
+     * @is_client true
+     * @is_super_admin true
      */
     public function export(Request $request,LicenseService $licenseService)
     {
@@ -432,6 +444,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::printFidelityCard
      * @permission_desc Imprimer une carte de fidélité pour un client
+     * @is_client true
+     * @is_super_admin true
      */
     public function printFidelityCard(string $uuid, Request $request)
     {
@@ -566,6 +580,8 @@ class ClientController extends Controller
      *
      * @permission ClientController::notifyFidelityCardWhatsApp
      * @permission_desc Notifier un client sur WhatsApp pour sa carte de fidélité
+     * @is_client true
+     * @is_super_admin true
      */
     public function notifyFidelityCardWhatsApp(string $uuid, Request $request)
     {

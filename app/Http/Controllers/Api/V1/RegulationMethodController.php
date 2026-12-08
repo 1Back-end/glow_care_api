@@ -31,6 +31,8 @@ class RegulationMethodController extends Controller
      * @permission RegulationMethodController::index
      * @code BAR, RESTAURANT
      * @permission_desc Afficher la liste des modes de règlements
+     * @is_client true
+     * @is_super_admin true
      */
     public function index()
     {
@@ -50,6 +52,8 @@ class RegulationMethodController extends Controller
      * @permission RegulationMethodController::store
      * @code BAR, RESTAURANT
      * @permission_desc Créer un mode de règlement
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(RegulationMethodRequest $request,LicenseService $licenseService)
     {
@@ -79,6 +83,8 @@ class RegulationMethodController extends Controller
      * @permission RegulationMethodController::update
      * @code BAR, RESTAURANT
      * @permission_desc Modifier un mode de règlement
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(RegulationMethodRequest $request, RegulationMethod $regulationMethod,LicenseService $licenseService)
     {
@@ -105,6 +111,8 @@ class RegulationMethodController extends Controller
      * @permission RegulationMethodController::activate
      * @code BAR, RESTAURANT
      * @permission_desc Activer/Désactiver un mode de règlement
+     * @is_client true
+     * @is_super_admin true
      */
     public function activate(RegulationMethod $regulationMethod)
     {

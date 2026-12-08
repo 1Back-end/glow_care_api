@@ -27,6 +27,8 @@ class OwnerController extends Controller
      *
      * @permission OwnerController::index
      * @permission_desc Afficher la liste des propriétaires
+     * @is_client false
+     * @is_super_admin true
      */
     public function index(Request $request)
     {
@@ -67,6 +69,8 @@ class OwnerController extends Controller
      *
      * @permission OwnerController::store
      * @permission_desc Créer un propriétaire
+     * @is_client false
+     * @is_super_admin true
      */
     public function store(Request $request)
     {
@@ -153,7 +157,9 @@ class OwnerController extends Controller
      * @return JsonResponse
      *
      * @permission OwnerController::update
-     * @permission_desc Mettre à jour un propriétaire
+     * @permission_desc Modifier un propriétaire
+     * @is_client false
+     * @is_super_admin true
      */
     public function update(Request $request, $uuid)
     {
@@ -233,7 +239,9 @@ class OwnerController extends Controller
      * @return JsonResponse
      *
      * @permission OwnerController::show
-     * @permission_desc Afficher les détails d'un propriétaire
+     * @permission_desc Afficher le détail d'un propriétaire
+     * @is_client false
+     * @is_super_admin true
      */
     public function show($uuid)
     {
@@ -254,6 +262,8 @@ class OwnerController extends Controller
      *
      * @permission OwnerController::updateStatus
      * @permission_desc Activer/Désactiver un propriétaire
+     * @is_client false
+     * @is_super_admin true
      */
     public function updateStatus(Request $request, $uuid)
     {

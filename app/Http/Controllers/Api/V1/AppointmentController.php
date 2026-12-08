@@ -50,6 +50,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::index
      * @permission_desc Lister les rendez-vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
@@ -132,6 +134,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::store
      * @permission_desc Enregistrer un nouveau rendez-vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function store(Request $request, LicenseService $licenseService): JsonResponse
     {
@@ -217,6 +221,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::update
      * @permission_desc Mettre à jour un rendez-vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function update(Request $request, LicenseService $licenseService, string $uuid): JsonResponse
     {
@@ -293,6 +299,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::show
      * @permission_desc Afficher les détails d'un rendez-vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function show(Request $request, string $uuid): JsonResponse
     {
@@ -329,6 +337,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::cancel
      * @permission_desc Annuler un rendez vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function cancel(Request $request, string $uuid, LicenseService $licenseService): JsonResponse
     {
@@ -397,6 +407,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::validateAppointment
      * @permission_desc Confirmer un rendez vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function validateAppointment(Request $request, string $uuid, LicenseService $licenseService): JsonResponse
     {
@@ -460,6 +472,8 @@ class AppointmentController extends Controller
      *
      * @permission AppointmentController::checkReminders
      * @permission_desc Relancer un client par WhatsApp et notifier sur un rendez-vous
+     * @is_client true
+     * @is_super_admin true
      */
     public function checkReminders(Request $request,LicenseService $licenseService): JsonResponse
     {

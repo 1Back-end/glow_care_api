@@ -21,6 +21,8 @@ class NotificationController extends Controller
      *
      * @permission NotificationController::index
      * @permission_desc Afficher la liste des notifications
+     * @is_client true
+     * @is_super_admin true
      */
     public function index(Request $request): JsonResponse
     {
