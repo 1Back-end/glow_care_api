@@ -20,7 +20,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * @permission_category Gestion des établissements
+ * @permission_category Gestion des instituts
  * @is_super_admin true
  */
 
@@ -31,7 +31,7 @@ class EstablishmentController extends Controller
      * @return JsonResponse
      *
      * @permission EstablishmentController::index
-     * @permission_desc Afficher la liste des établissements
+     * @permission_desc Afficher la liste des instituts
      * @is_client false
      * @is_super_admin true
      */
@@ -81,7 +81,7 @@ class EstablishmentController extends Controller
      * @return JsonResponse
      *
      * @permission EstablishmentController::store
-     * @permission_desc Créer un établissement
+     * @permission_desc Créer un institut
      * @is_client false
      * @is_super_admin true
      */
@@ -218,7 +218,7 @@ class EstablishmentController extends Controller
      * @return JsonResponse
      *
      * @permission EstablishmentController::update
-     * @permission_desc Mettre à jour établissement
+     * @permission_desc Modifier institut
      * @is_client false
      * @is_super_admin true
      */
@@ -378,7 +378,7 @@ class EstablishmentController extends Controller
      * @return JsonResponse
      *
      * @permission EstablishmentController::updateStatus
-     * @permission_desc Activer/Désactiver un établissement
+     * @permission_desc Activer/Désactiver un institut
      * @is_client false
      * @is_super_admin true
      */
@@ -416,7 +416,7 @@ class EstablishmentController extends Controller
      * @return JsonResponse
      *
      * @permission EstablishmentController::show
-     * @permission_desc Afficher les détails d'un établissement
+     * @permission_desc Afficher le détail d'un institut
      * @is_client false
      * @is_super_admin true
      */
