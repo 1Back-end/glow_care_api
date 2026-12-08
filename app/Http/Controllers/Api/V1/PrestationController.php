@@ -117,7 +117,6 @@ class PrestationController extends Controller
         $this->authService->denyIfSuperAdmin($currentUser);
 
         $validator = Validator::make($request->all(), [
-            'establishment_uuid' => 'required|uuid|exists:establishments,uuid',
             'name'               => 'required|string|max:255',
             'category'           => ['nullable', 'string', Rule::enum(PrestationCategory::class)],
             'price'              => 'required|numeric|min:0',
@@ -135,6 +134,7 @@ class PrestationController extends Controller
 
         try {
             $data = $validator->validated();
+            $data['establishment_uuid'] = $establishmentUuid;
             $data['created_by'] = $currentUser?->id;
 
             $prestation = Prestation::create($data);
@@ -222,7 +222,6 @@ class PrestationController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'establishment_uuid' => 'sometimes|required|uuid|exists:establishments,uuid',
             'name'               => 'sometimes|required|string|max:255',
             'category'           => ['nullable', 'string', Rule::enum(PrestationCategory::class)],
             'price'              => 'sometimes|required|numeric|min:0',
@@ -239,6 +238,7 @@ class PrestationController extends Controller
         }
 
         $data = $validator->validated();
+        $data['establishment_uuid'] = $establishmentUuid;
         $data['updated_by'] = $currentUser?->id;
 
         $prestation->update($data);

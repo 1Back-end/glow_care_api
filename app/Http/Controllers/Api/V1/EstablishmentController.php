@@ -32,7 +32,7 @@ class EstablishmentController extends Controller
      *
      * @permission EstablishmentController::index
      * @permission_desc Afficher la liste des instituts
-     * @is_client false
+     * @is_client true
      * @is_super_admin true
      */
     public function index(Request $request)
