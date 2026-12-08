@@ -5,171 +5,117 @@
     <title>Carte de fidélité</title>
 
     <style>
-        {!! $bootstrap !!}
-    </style>
+        @page { size: 148mm 85mm; margin: 0; }
 
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        @page { size: A6 landscape; margin: 0; }
+        * { margin: 0; padding: 0; }
 
         html, body {
-            width: 100%;
-            height: 100%;
-            background-color: #2f1f35;
-            font-family: "Helvetica", "Arial", sans-serif;
-            color: #ffffff;
-            -webkit-print-color-adjust: exact;
+            width: 148mm;
+            background-color: #e9ddd0;
+            color: #1a1a1a;
+            font-family: "Times", "DejaVu Serif", serif;
         }
 
         .card {
-            width: 100%;
-            height: 100%;
-            padding: 22px 24px;
-            background-color: #2f1f35;
+            width: 148mm;
+            height: 84mm;
+            background-color: #e9ddd0;
+            text-align: center;
+            overflow: hidden;
+            position: relative;
         }
 
-        table { width: 100%; border-collapse: collapse; }
-        td { vertical-align: middle; }
-
-        /* En-tête */
-        .brand-name {
-            font-size: 20px;
+        .title {
+            padding-top: 8mm;
+            font-size: 30px;
             font-weight: bold;
-            color: #f9c6d6;
-        }
-        .card-type {
-            font-size: 10px;
-            letter-spacing: 0.5px;
-            color: #c9bfcc;
+            letter-spacing: 4px;
             text-transform: uppercase;
-            padding-top: 6px;
+            color: #111111;
         }
-        .crown { text-align: right; }
-        .crown svg, .crown img { width: 26px; height: 22px; }
-        .client-label {
+
+        .subtitle {
+            padding-top: 6mm;
             font-size: 17px;
-            font-weight: bold;
-            color: #ffffff;
-            text-transform: uppercase;
-            padding-top: 18px;
-            padding-bottom: 14px;
+            font-style: italic;
+            color: #1a1a1a;
         }
 
-        .counter {
-            font-size: 24px;
-            font-weight: bold;
-            color: #f5b840;
+        .circles {
+            width: 112mm;
+            margin: 9mm auto 0 auto;
+            border-collapse: collapse;
         }
-        .badge-cell { text-align: right; }
-        .badge {
-            display: inline-block;
-            font-size: 10px;
-            font-weight: bold;
-            color: #4ade80;
-            background-color: #1f3a33;
-            padding: 4px 10px;
-            border-radius: 12px;
+        .circles td { width: 20%; text-align: center; vertical-align: middle; }
+
+        .circle {
+            width: 15mm;
+            height: 15mm;
+            margin: 0 auto;
+            border: 0.5mm solid #1a1a1a;
+            border-radius: 50%;
+            text-align: center;
+        }
+        .circle img {
+            width: 8.5mm;
+            height: 8.5mm;
+            margin-top: 3.3mm;
         }
 
-        .sub-label {
+        .footer {
+            position: absolute;
+            bottom: 6mm;
+            left: 0;
+            width: 148mm;
+            text-align: center;
             font-size: 11px;
-            color: #e8dfe9;
-            padding-top: 6px;
-            padding-bottom: 8px;
-        }
-        .segments { width: 100%; border-collapse: separate; border-spacing: 4px 0; margin-left: -4px; }
-        .segment {
-            height: 9px;
-            border-radius: 5px;
-            background-color: #4d3a56;
-        }
-        .segment.done { background-color: #f2b6d2; }
-
-        .message {
-            font-size: 11px;
-            color: #e8dfe9;
-            padding-top: 12px;
+            letter-spacing: 1px;
+            line-height: 1.7;
+            color: #1a1a1a;
         }
     </style>
 </head>
 <body>
 
 @php
-    $count = (int) ($client->count_prestations ?? 0);
-    $cycle = $count % 20;
-    if ($cycle === 0 && $count > 0) {
-        $cycle = 20;
-    }
+    $total = 5;
 
-    if ($cycle >= 20) {
-        $target = 20; $filled = 10;
-    } elseif ($cycle >= 10) {
-        $target = 20; $filled = $cycle - 10;
-    } else {
-        $target = 10; $filled = $cycle;
+    $count  = (int) ($client->count_prestations ?? 0);
+    $filled = $count % $total;
+    if ($filled === 0 && $count > 0) {
+        $filled = $total;
     }
+    $heartSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#111111" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>';
+    $heart = 'data:image/svg+xml;base64,' . base64_encode($heartSvg);
 
-    $maxPrestations = 10;
-    $currentCycle = $filled;
-    $remaining = $target - $cycle;
-    $level = $client->level ?? 'Silver';
-
-    if ($cycle >= 20) {
-        $message = "Félicitations ! Votre prestation offerte est disponible !";
-    } elseif ($cycle === 10) {
-        $message = "Réduction acquise ! Encore 10 prestations pour une prestation offerte.";
-    } else {
-        $reward = $target === 10 ? 'votre réduction' : 'votre prestation offerte';
-        $message = "Encore {$remaining} prestation" . ($remaining > 1 ? 's' : '') . " pour obtenir {$reward} !";
-    }
+    $name  = trim($client->full_name ?? '') ?: 'Mr/Mme';
+    $phone = $establishment->phone ?? $establishment->telephone ?? '';
 @endphp
 
 <div class="card">
 
-    <!-- En-tête -->
-    <table>
+    <div class="title">Carte de fidélité</div>
+
+    <div class="subtitle">{{ $name }}, merci pour votre fidélité</div>
+
+    <table class="circles">
         <tr>
-            <td>
-                <div class="brand-name">{{ $establishment->name }}</div>
-            </td>
-            <td class="crown">
-                @if(!empty($logo))
-                    <img src="data:{{ $mimetype }};base64,{{ $logo }}" alt="Logo">
-                @else
-                    <svg viewBox="0 0 24 20" xmlns="http://www.w3.org/2000/svg">
-                        <path d="M2 17h20v2H2zM2 6l5 4 5-7 5 7 5-4-2 9H4z" fill="none" stroke="#f5b840" stroke-width="1.6" stroke-linejoin="round"/>
-                    </svg>
-                @endif
-            </td>
-        </tr>
-    </table>
-    <div class="card-type">Beauty Rewards Card</div>
-
-    <div class="client-label">Client fidèle</div>
-
-    <table>
-        <tr>
-            <td class="counter">
-                {{ str_pad($cycle, 2, '0', STR_PAD_LEFT) }} / {{ $target }}
-            </td>
-            <td class="badge-cell">
-                <span class="badge">{{ $level }}</span>
-            </td>
-        </tr>
-    </table>
-
-    <div class="sub-label">Prestations validées</div>
-
-    <table class="segments">
-        <tr>
-            @for ($i = 1; $i <= $maxPrestations; $i++)
-                <td class="segment {{ $i <= $currentCycle ? 'done' : '' }}"></td>
+            @for ($i = 1; $i <= $total; $i++)
+                <td>
+                    <div class="circle">
+                        @if ($i <= $filled)
+                            <img src="{{ $heart }}" alt="">
+                        @endif
+                    </div>
+                </td>
             @endfor
         </tr>
     </table>
 
-    <div class="message">{{ $message }}</div>
+    <div class="footer">
+        {{ $establishment->name }}<br>
+        @if($phone) Tel: {{ $phone }} @endif
+    </div>
 
 </div>
 

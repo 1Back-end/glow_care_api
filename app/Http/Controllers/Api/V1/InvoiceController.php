@@ -23,6 +23,7 @@ use App\Models\UserEstablishment;
 use App\Notifications\InvoiceNotification;
 use App\Notifications\PaymentNotification;
 use App\Services\CashRegisterService;
+use App\Services\EstablishmentAccessService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Illuminate\Http\JsonResponse;
@@ -45,16 +46,19 @@ class InvoiceController extends Controller
     protected LicenseService $licenseService;
     protected UserAuthorizationService $authService;
     protected  CashRegisterService $cashRegisterService;
+    protected EstablishmentAccessService $establishmentAccessService;
 
     public function __construct(
         LicenseService $licenseService,
         UserAuthorizationService $authService,
-        CashRegisterService $cashRegisterService
+        CashRegisterService $cashRegisterService,
+        EstablishmentAccessService $establishmentAccessService
 
     ) {
         $this->licenseService = $licenseService;
         $this->authService = $authService;
         $this->cashRegisterService = $cashRegisterService;
+        $this->establishmentAccessService = $establishmentAccessService;
     }
 
     /**
@@ -70,7 +74,7 @@ class InvoiceController extends Controller
         $page = $request->input('page', 1);
         $currentUser = auth()->user();
 
-        $query = Invoice::with(['client:uuid,code,full_name', 'creator:id,nom_utilisateur', 'updater:id,nom_utilisateur', 'items.prestation','facture',
+        $query = Invoice::with(['client:uuid,code,full_name', 'creator:id,nom_utilisateur', 'updater:id,nom_utilisateur', 'items.prestation','facture:uuid,code',
             'payments' => function ($query) {
                 $query->where('status', '!=', 'cancelled');
             },
@@ -120,14 +124,22 @@ class InvoiceController extends Controller
      */
     public function store(Request $request, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
+        $auth = auth()->user();
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, $auth);
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
+
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
-        $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
-
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
 
         $validated = $request->validate([
             'client_uuid'             => 'required|exists:clients,uuid',
@@ -311,11 +323,20 @@ class InvoiceController extends Controller
      */
     public function update(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
+        $auth = auth()->user();
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, $auth);
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
-        $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
         $validated = $request->validate([
@@ -333,7 +354,6 @@ class InvoiceController extends Controller
         ]);
 
         $user = auth()->user();
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $user->establishment_uuid;
 
         $cashRegister = CashRegister::query()
             ->where('user_id', $user->id)
@@ -562,14 +582,22 @@ class InvoiceController extends Controller
      */
     public function cancel(Request $request, $uuid, LicenseService $licenseService)
     {
+        $auth = auth()->user();
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, $auth);
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
-        $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
 
         try {
             $cancelledInvoice = null;
@@ -658,6 +686,16 @@ class InvoiceController extends Controller
      */
     public function initiatePayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
+        $auth = auth()->user();
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, $auth);
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
@@ -665,7 +703,6 @@ class InvoiceController extends Controller
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
 
         $cashRegister = CashRegister::query()
             ->where('user_id', $auth->id)
@@ -883,14 +920,21 @@ class InvoiceController extends Controller
      */
     public function cancelPayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
+        $auth = auth()->user();
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, $auth);
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
-        $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
-
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
 
         $validated = $request->validate([
             'cancellation_reason' => 'required|string|min:3',
@@ -1036,14 +1080,20 @@ class InvoiceController extends Controller
      */
     public function updatePayment(Request $request, $uuid, LicenseService $licenseService, CashRegisterService $cashRegisterService)
     {
+        $auth = auth()->user();
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, $auth);
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
-
-        $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
-
-        $establishmentUuid = $request->header('X-Establishment-Uuid') ?? $auth->establishment_uuid;
 
         $cashRegister = CashRegister::query()
             ->where('user_id', $auth->id)

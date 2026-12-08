@@ -6,6 +6,7 @@ use App\Enums\PrestationCategory;
 use App\Http\Controllers\Controller;
 use App\Models\Prestation;
 use App\Models\UserEstablishment;
+use App\Services\EstablishmentAccessService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Illuminate\Http\JsonResponse;
@@ -24,13 +25,16 @@ class PrestationController extends Controller
 {
     protected LicenseService $licenseService;
     protected UserAuthorizationService $authService;
+    protected EstablishmentAccessService $establishmentAccessService;
 
     public function __construct(
         LicenseService $licenseService,
-        UserAuthorizationService $authService
+        UserAuthorizationService $authService,
+        EstablishmentAccessService $establishmentAccessService
     ) {
         $this->licenseService = $licenseService;
         $this->authService = $authService;
+        $this->establishmentAccessService = $establishmentAccessService;
     }
     /**
      * @param Request $request
@@ -92,16 +96,21 @@ class PrestationController extends Controller
      */
     public function store(Request $request, LicenseService $licenseService): JsonResponse
     {
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
         $currentUser = auth()->user();
         $this->authService->denyIfSuperAdmin($currentUser);
-
-        if ($establishmentUuid = $request->header('X-Establishment-Uuid')) {
-            $request->merge(['establishment_uuid' => $establishmentUuid]);
-        }
 
         $validator = Validator::make($request->all(), [
             'establishment_uuid' => 'required|uuid|exists:establishments,uuid',
@@ -179,6 +188,15 @@ class PrestationController extends Controller
      */
     public function update(Request $request, LicenseService $licenseService, $uuid): JsonResponse
     {
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
@@ -298,6 +316,15 @@ class PrestationController extends Controller
      */
     public function updateStatus(Request $request, LicenseService $licenseService, $uuid): JsonResponse
     {
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }

@@ -14,6 +14,7 @@ use App\Notifications\AppointmentNotification;
 use App\Notifications\AppointmentNotificationCancel;
 use App\Notifications\AppointmentNotificationValidate;
 use App\Notifications\AppointmentReminderNotification;
+use App\Services\EstablishmentAccessService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Illuminate\Http\JsonResponse;
@@ -31,13 +32,16 @@ class AppointmentController extends Controller
 {
     protected LicenseService $licenseService;
     protected UserAuthorizationService $authService;
+    protected EstablishmentAccessService $establishmentAccessService;
 
     public function __construct(
         LicenseService $licenseService,
-        UserAuthorizationService $authService
+        UserAuthorizationService $authService,
+        EstablishmentAccessService $establishmentAccessService
     ) {
         $this->licenseService = $licenseService;
         $this->authService = $authService;
+        $this->establishmentAccessService = $establishmentAccessService;
     }
 
     /**
@@ -138,7 +142,15 @@ class AppointmentController extends Controller
         $currentUser = auth()->user();
         $this->authService->denyIfSuperAdmin($currentUser);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         $validated = $request->validate([
             'title'              => 'nullable|string|max:255',
@@ -214,6 +226,16 @@ class AppointmentController extends Controller
 
         $currentUser = auth()->user();
         $this->authService->denyIfSuperAdmin($currentUser);
+
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         $appointment = Appointment::where('uuid', $uuid)->firstOrFail();
 
@@ -313,9 +335,17 @@ class AppointmentController extends Controller
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
-
         $currentUser = auth()->user();
         $this->authService->denyIfSuperAdmin($currentUser);
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         $validated = $request->validate([
             'reason_rejected' => 'required|string|max:1000',
@@ -376,6 +406,15 @@ class AppointmentController extends Controller
 
         $currentUser = auth()->user();
         $this->authService->denyIfSuperAdmin($currentUser);
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         $appointment = Appointment::where('uuid', $uuid)->firstOrFail();
 
@@ -422,9 +461,23 @@ class AppointmentController extends Controller
      * @permission AppointmentController::checkReminders
      * @permission_desc Relancer un client par WhatsApp et notifier sur un rendez-vous
      */
-    public function checkReminders(Request $request)
+    public function checkReminders(Request $request,LicenseService $licenseService): JsonResponse
     {
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        if ($errorResponse = $licenseService->validateActiveLicense($request)) {
+            return $errorResponse;
+        }
+
+        $currentUser = auth()->user();
+        $this->authService->denyIfSuperAdmin($currentUser);
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
         $appointmentUuid = $request->input('appointment_uuid');
 
         if (!$appointmentUuid) {

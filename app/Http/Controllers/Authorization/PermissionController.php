@@ -10,6 +10,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -24,9 +25,7 @@ class PermissionController extends Controller
     {
         $perPage = $request->get("per_page");
         $page = $request->get("page");
-        $search = $request->get("search");
 
-        // Base query
         $query = Permission::with([
             'roles:id,name',
             'createdBy:id,nom_utilisateur',
@@ -42,7 +41,6 @@ class PermissionController extends Controller
             });
         }
         $query->orderBy('name', 'asc');
-        // Si la pagination est demandée
         if ($perPage && $page) {
             $permissions = $query->paginate(perPage: $perPage, page: $page);
         } else {
@@ -65,24 +63,54 @@ class PermissionController extends Controller
     {
         $search = $request->input('search');
         $currentUser = auth()->user();
+        $isSuperAdmin = (bool) $currentUser?->is_super_admin;
+
+        $allowedPermissionIds = [];
+
+        if (! $isSuperAdmin && $currentUser) {
+            $establishmentUuid = $request->input('establishment_uuid')
+                ?: $currentUser->establishment_uuid;
+
+            $roleIds = $request->filled('role_id')
+                ? [(int) $request->input('role_id')]
+                : $currentUser->roles()->pluck('id')->all();
+
+            $allowedPermissionIds = DB::table('role_has_permissions')
+                ->where('active', 1)
+                ->when($establishmentUuid, function ($q) use ($establishmentUuid) {
+                    $q->where('establishment_uuid', $establishmentUuid);
+                })
+                ->when(! empty($roleIds), function ($q) use ($roleIds) {
+                    $q->whereIn('role_id', $roleIds);
+                })
+                ->distinct()
+                ->pluck('permission_id')
+                ->all();
+        }
 
         $categories = PermissionCategory::query()
-            ->when(!$currentUser?->is_super_admin, function ($q) {
-                $q->where('is_super_admin',false);
+            ->when(! $isSuperAdmin, function ($q) use ($allowedPermissionIds) {
+                $q->where('is_super_admin', false)
+                    ->whereHas('permissions', function ($permQ) use ($allowedPermissionIds) {
+                        $permQ->whereIn('permissions.id', $allowedPermissionIds);
+                    });
             })
-            ->with(['permissions' => function($query) use ($search) {
-
+            ->with(['permissions' => function ($query) use ($search, $isSuperAdmin, $allowedPermissionIds) {
                 $query->orderBy('name', 'asc');
 
+                if (! $isSuperAdmin) {
+                    $query->whereIn('permissions.id', $allowedPermissionIds);
+                }
+
                 if ($search) {
-                    $query->where(function($q) use ($search) {
+                    $query->where(function ($q) use ($search) {
                         $q->where('name', 'like', "%{$search}%")
                             ->orWhere('description', 'like', "%{$search}%");
                     });
                 }
             }])
-            ->when($search, function($query) use ($search) {
-                $query->where(function($q) use ($search) {
+            ->when($search, function ($query) use ($search) {
+                $query->where(function ($q) use ($search) {
                     $q->where('libelle', 'like', "%{$search}%")
                         ->orWhere('description', 'like', "%{$search}%");
                 });

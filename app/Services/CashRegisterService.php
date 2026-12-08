@@ -73,12 +73,7 @@ class CashRegisterService
      *
      * @throws ValidationException
      */
-    public function changeSecretKey(
-        CashRegister $cashRegister,
-        string $newSecretKey,
-        ?string $currentSecretKey = null,
-        ?int $userId = null
-    ): CashRegister {
+    public function changeSecretKey(CashRegister $cashRegister, string $newSecretKey, ?string $currentSecretKey = null, ?int $userId = null): CashRegister {
         if (!$this->isDefault($cashRegister)) {
             if ($currentSecretKey === null || trim($currentSecretKey) === '') {
                 throw ValidationException::withMessages([
@@ -120,11 +115,7 @@ class CashRegisterService
      *
      * @return array{cash_register: CashRegister, temporary_secret_key: string}
      */
-    public function resetSecretKey(
-        CashRegister $cashRegister,
-        ?string $temporarySecretKey = null,
-        ?int $userId = null
-    ): array {
+    public function resetSecretKey(CashRegister $cashRegister, ?string $temporarySecretKey = null, ?int $userId = null): array {
         $generatedKey = $temporarySecretKey ?: str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
         $updatedRegister = DB::transaction(function () use ($cashRegister, $generatedKey, $userId) {
@@ -618,12 +609,7 @@ class CashRegisterService
      *
      * @throws ValidationException
      */
-    public function decrementBalance(
-        CashRegister $cashRegister,
-        float $amount,
-        ?int $userId = null,
-        bool $allowNegativeBalance = false
-    ): array {
+    public function decrementBalance(CashRegister $cashRegister, float $amount, ?int $userId = null, bool $allowNegativeBalance = false): array {
         $this->ensureNotDefault($cashRegister);
 
         $registerStatus = $this->resolveStatus($cashRegister);

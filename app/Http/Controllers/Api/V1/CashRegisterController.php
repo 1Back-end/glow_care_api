@@ -13,6 +13,7 @@ use App\Models\UserEstablishment;
 use App\Notifications\CashRegisterSecretKeyChangedNotification;
 use App\Notifications\CashRegisterSecretKeyResetNotification;
 use App\Services\CashRegisterService;
+use App\Services\EstablishmentAccessService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Illuminate\Http\Request;
@@ -30,14 +31,18 @@ class CashRegisterController extends Controller
 {
     protected LicenseService $licenseService;
     protected UserAuthorizationService $authService;
+    protected EstablishmentAccessService $establishmentAccessService;
     protected  CashRegisterService $cashRegisterService;
+
     public function __construct(
         LicenseService $licenseService,
         UserAuthorizationService $authService,
+        EstablishmentAccessService $establishmentAccessService,
         CashRegisterService $cashRegisterService
     ) {
         $this->licenseService = $licenseService;
         $this->authService = $authService;
+        $this->establishmentAccessService = $establishmentAccessService;
         $this->cashRegisterService = $cashRegisterService;
     }
 
@@ -119,7 +124,15 @@ class CashRegisterController extends Controller
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         if (empty($establishmentUuid)) {
             throw ValidationException::withMessages([
@@ -217,7 +230,15 @@ class CashRegisterController extends Controller
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         if (empty($establishmentUuid)) {
             throw ValidationException::withMessages([
@@ -347,7 +368,15 @@ class CashRegisterController extends Controller
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         if (empty($establishmentUuid)) {
             throw ValidationException::withMessages([
@@ -395,7 +424,15 @@ class CashRegisterController extends Controller
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
 
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         if (empty($establishmentUuid)) {
             throw ValidationException::withMessages([
@@ -488,6 +525,15 @@ class CashRegisterController extends Controller
         $cashRegister = CashRegister::where('uuid', $uuid)->firstOrFail();
 
         try {
+            $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+            if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+                auth()->user(),
+                $establishmentUuid,
+                'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+            )) {
+                return $accessError;
+            }
             $data = $this->cashRegisterService->open(
                 $cashRegister,
                 $validated['secret_key'],
@@ -517,6 +563,15 @@ class CashRegisterController extends Controller
         $cashRegister = CashRegister::where('uuid', $uuid)->firstOrFail();
 
         try {
+            $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+            if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+                auth()->user(),
+                $establishmentUuid,
+                'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+            )) {
+                return $accessError;
+            }
             $data = $this->cashRegisterService->pause(
                 $cashRegister,
                 auth()->id()
@@ -546,6 +601,15 @@ class CashRegisterController extends Controller
         ]);
         $cashRegister = CashRegister::where('uuid', $uuid)->firstOrFail();
         try {
+            $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+            if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+                auth()->user(),
+                $establishmentUuid,
+                'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+            )) {
+                return $accessError;
+            }
             $data = $this->cashRegisterService->resume(
                 $cashRegister,
                 $validated['secret_key'],
@@ -577,6 +641,15 @@ class CashRegisterController extends Controller
         $cashRegister = CashRegister::where('uuid', $uuid)->firstOrFail();
 
         try {
+            $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+            if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+                auth()->user(),
+                $establishmentUuid,
+                'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+            )) {
+                return $accessError;
+            }
             $data = $this->cashRegisterService->close(
                 $cashRegister,
                 $validated['secret_key'],
@@ -623,6 +696,15 @@ class CashRegisterController extends Controller
             'secret_key.min'              => 'Le nouveau code secret doit contenir au moins 4 caractères.',
             'secret_key.confirmed'        => 'La confirmation du code secret ne correspond pas.',
         ]);
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
 
         $updatedRegister = $this->cashRegisterService->changeSecretKey(
             $cashRegister,
@@ -676,6 +758,15 @@ class CashRegisterController extends Controller
             throw ValidationException::withMessages([
                 'password' => ['Le mot de passe du compte est incorrect.'],
             ]);
+        }
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
         }
 
         $result = $this->cashRegisterService->resetSecretKey(

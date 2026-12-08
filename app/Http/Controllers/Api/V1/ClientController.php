@@ -8,6 +8,7 @@ use App\Models\Client;
 use App\Models\Establishment;
 use App\Models\User;
 use App\Models\UserEstablishment;
+use App\Services\EstablishmentAccessService;
 use App\Services\LicenseService;
 use App\Services\UserAuthorizationService;
 use Cloudinary\Cloudinary;
@@ -31,13 +32,16 @@ class ClientController extends Controller
 {
     protected LicenseService $licenseService;
     protected UserAuthorizationService $authService;
+    protected EstablishmentAccessService $establishmentAccessService;
 
     public function __construct(
         LicenseService $licenseService,
-        UserAuthorizationService $authService
+        UserAuthorizationService $authService,
+        EstablishmentAccessService $establishmentAccessService
     ) {
         $this->licenseService = $licenseService;
         $this->authService = $authService;
+        $this->establishmentAccessService = $establishmentAccessService;
     }
     /**
      * @param Request $request
@@ -94,13 +98,22 @@ class ClientController extends Controller
      */
     public function store(Request $request, LicenseService $licenseService)
     {
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
+
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
 
         $validatedData = $request->validate([
             'full_name'    => 'required|string',
@@ -212,13 +225,22 @@ class ClientController extends Controller
      */
     public function update(Request $request, LicenseService $licenseService, $uuid)
     {
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
+
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
 
         $auth = auth()->user();
         $this->authService->denyIfSuperAdmin($auth);
-        $establishmentUuid = $request->header('X-Establishment-Uuid');
 
         $client = Client::where('establishment_uuid', $establishmentUuid)
             ->where('uuid', $uuid)
@@ -334,8 +356,16 @@ class ClientController extends Controller
         if ($errorResponse = $licenseService->validateActiveLicense($request)) {
             return $errorResponse;
         }
-        $auth = auth()->user();
-        $this->authService->denyIfSuperAdmin($auth);
+        $establishmentUuid = $this->establishmentAccessService->resolveEstablishmentUuid($request, auth()->user());
+
+        if ($accessError = $this->establishmentAccessService->ensureAccessResponse(
+            auth()->user(),
+            $establishmentUuid,
+            'Vous n\'êtes pas autorisé à éffectuer des opérations pour cet établissement.'
+        )) {
+            return $accessError;
+        }
+        $this->authService->denyIfSuperAdmin(auth()->user());
         $request->validate([
             'is_active' => 'required|boolean',
         ]);
@@ -343,7 +373,7 @@ class ClientController extends Controller
         $client = Client::where('uuid', $uuid)->firstOrFail();
 
         $client->is_active = $request->is_active;
-        $client->updated_by = $auth->id;
+        $client->updated_by = auth()->user();
         $client->save();
 
         return response()->json([
@@ -454,8 +484,6 @@ class ClientController extends Controller
             ], 400);
         }
 
-        $storagePath = 'fidelity-cards/' . $fileName;
-
         try {
             if (! File::exists($localFilePath)) {
                 throw new \RuntimeException('Fichier PDF temporaire introuvable : ' . $localFilePath);
@@ -487,7 +515,6 @@ class ClientController extends Controller
             File::delete($localFilePath);
         }
 
-        // 4. Enregistrement en base
         $fidelityCard = $client->fidelityCard()->create([
             'name' => 'fidelityCard',
             'disk' => $disk,
@@ -500,17 +527,24 @@ class ClientController extends Controller
         ]);
 
         $rawPhone = $client->phone ?: $client->second_phone;
-        $digits = preg_replace('/\D+/', '', $rawPhone);
+        $digits = preg_replace('/\D+/', '', (string) $rawPhone);
 
-        $clientName = $client->full_name ?: 'Client';
-        $signature = $establishment?->name ?? 'GlowCare';
+        $clientName = trim((string) ($client->full_name ?: 'Client'));
+        $countPrestations = (int) ($client->count_prestations ?? 0);
 
-        $waMessage = "Bonjour {$clientName},\n\n"
-            . "Voici votre carte de fidélité *{$signature}* (valable *{$validityDays} jours*) :\n"
-            . "{$fileUrl}\n\n"
-            . "Présentez-la lors de vos prochaines visites afin de profiter de vos avantages fidélité.\n\n"
-            . "Cordialement,\n"
-            . $signature;
+        $establishmentName = $establishment?->name ?: 'Elysium Velvet Spa et beauté';
+        $establishmentPhone = $establishment?->phone ?: '659 95 24 02 / 671371914';
+        $establishmentAddress = $establishment?->address ?: 'Yaoundé (Carrefour Mbankolo, face station tradex immeuble jaune (Rez de chaussée))';
+
+        $waMessage = "Bonsoir {$clientName}, merci d’être passé dans notre institut. "
+            . "Nous sommes heureux de vous annoncer qu’après 10 prestations, vous bénéficiez d’une reduction sur vos prestations "
+            . "et au bout de 20 prestations, une prestation gratuite.\n\n"
+            . "Prestations validées : *{$countPrestations}*\n"
+            . "Carte fidélité (valable *{$validityDays} jours*) : {$fileUrl}\n\n"
+            . "À très bientôt,\n"
+            . "{$establishmentName}\n"
+            . "Tel: {$establishmentPhone}\n"
+            . "{$establishmentAddress}";
 
         $waLink = $digits !== ''
             ? 'https://wa.me/' . $digits . '?text=' . rawurlencode($waMessage)
