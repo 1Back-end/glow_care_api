@@ -20,10 +20,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
+use Spatie\Browsershot\Browsershot;
 use Spatie\Browsershot\Exceptions\CouldNotTakeBrowsershot;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\File as FileFacade;
 
 /**
  * @permission_category Gestion des clients
@@ -426,7 +428,7 @@ class ClientController extends Controller
     }
 
     /**
-     * @return JsonResponse
+     * @return \Illuminate\Http\JsonResponse
      *
      * @permission ClientController::printFidelityCard
      * @permission_desc Imprimer une carte de fidélité pour un client
@@ -449,7 +451,7 @@ class ClientController extends Controller
 
         $establishment = $client->establishment;
         $media = $establishment?->medias()->where('name', 'logo')->first();
-        $validityDays = intval($request->input('validity', 365));
+        $validityDays = (int) $request->input('validity', 30);
 
         $data = [
             'validity' => $validityDays,
@@ -463,56 +465,71 @@ class ClientController extends Controller
 
         $identifier = Str::slug($client->code ?? $client->uuid) ?: $client->uuid;
         $tempFolder = 'storage/fidelity-card';
-        $fileName = time() . '_fidelity_card_' . $identifier . '.pdf';
+        $fileName = time() . '_fidelity_card_' . $identifier . '.png';
         $tempRelativePath = $tempFolder . '/' . $fileName;
         $localFilePath = public_path($tempRelativePath);
 
         try {
-            save_browser_shot_pdf(
-                view: 'pdfs.fidelity-cart',
-                data: $data,
-                folderPath: $tempFolder,
-                path: $tempRelativePath,
-                format: 'a6',
-                direction: 'landscape'
-            );
+            FileFacade::ensureDirectoryExists(dirname($localFilePath));
+
+            $html = view('pdfs.fidelity-cart', $data)->render();
+
+            $browsershot = Browsershot::html($html)
+                ->noSandbox()
+                ->windowSize(600, 420)
+                ->deviceScaleFactor(2)
+                ->showBackground();
+
+            if (env('BROWSERSHOT_CHROME_PATH')) {
+                $browsershot->setChromePath(env('BROWSERSHOT_CHROME_PATH'));
+            }
+            if (env('BROWSERSHOT_NODE_PATH')) {
+                $browsershot->setNodeBinary(env('BROWSERSHOT_NODE_PATH'));
+            }
+            if (env('BROWSERSHOT_NPM_PATH')) {
+                $browsershot->setNpmBinary(env('BROWSERSHOT_NPM_PATH'));
+            }
+
+            $browsershot->save($localFilePath);
         } catch (CouldNotTakeBrowsershot | Throwable $e) {
-            Log::error($e->getMessage());
+            Log::error('Erreur génération PNG carte fidélité : ' . $e->getMessage());
 
             return response()->json([
-                'message' => __("Une erreur inattendue est survenue.")
+                'message' => __("Une erreur inattendue est survenue."),
             ], 400);
         }
 
         try {
-            if (! File::exists($localFilePath)) {
-                throw new \RuntimeException('Fichier PDF temporaire introuvable : ' . $localFilePath);
+            if (! FileFacade::exists($localFilePath)) {
+                throw new \RuntimeException('Fichier PNG temporaire introuvable : ' . $localFilePath);
             }
 
-            $uploaded = Storage::disk($disk)->putFileAs(
-                'fidelity-cards',
-                new \Illuminate\Http\File($localFilePath),
-                $fileName
+            $storagePath = 'fidelity-cards/' . $fileName;
+
+            $stored = Storage::disk($disk)->put(
+                $storagePath,
+                FileFacade::get($localFilePath)
             );
 
-            if (! $uploaded) {
-                throw new \RuntimeException('Échec de putFileAs sur le disque ' . $disk);
+            if (! $stored) {
+                throw new \RuntimeException('Échec de put sur le disque ' . $disk);
             }
 
+            $uploaded = $storagePath;
             $fileUrl = Storage::disk($disk)->url($uploaded);
         } catch (Throwable $e) {
             Log::error('Erreur upload carte fidélité sur disque ' . $disk . ' : ' . $e->getMessage());
-            if (File::exists($localFilePath)) {
-                File::delete($localFilePath);
+            if (FileFacade::exists($localFilePath)) {
+                FileFacade::delete($localFilePath);
             }
 
             return response()->json([
-                'message' => __("Erreur lors de l'envoi de la carte sur Cloudinary.")
+                'message' => __("Erreur lors de l'envoi de la carte sur le stockage."),
             ], 400);
         }
 
-        if (File::exists($localFilePath)) {
-            File::delete($localFilePath);
+        if (FileFacade::exists($localFilePath)) {
+            FileFacade::delete($localFilePath);
         }
 
         $fidelityCard = $client->fidelityCard()->create([
@@ -520,14 +537,60 @@ class ClientController extends Controller
             'disk' => $disk,
             'path' => $uploaded,
             'filename' => $fileName,
-            'mimetype' => 'application/pdf',
-            'extension' => 'pdf',
+            'mimetype' => 'image/png',
+            'extension' => 'png',
             'validity' => $validityDays,
             'created_by' => auth()->id(),
         ]);
 
+        return response()->json([
+            'url' => $fileUrl,
+            'card' => $fidelityCard,
+        ]);
+    }
+
+    /**
+     * @return \Illuminate\Http\JsonResponse
+     *
+     * @permission ClientController::notifyFidelityCardWhatsApp
+     * @permission_desc Notifier un client sur WhatsApp pour sa carte de fidélité
+     */
+    public function notifyFidelityCardWhatsApp(string $uuid, Request $request)
+    {
+        $client = Client::where('uuid', $uuid)->firstOrFail();
+        $fidelityCard = $client->fidelityCard()->latest()->first();
+
+        $cardDisk = $fidelityCard?->disk ?: config('filesystems.default', 'public');
+        $fileExistsOnDisk = $fidelityCard?->path
+            && Storage::disk($cardDisk)->exists($fidelityCard->path);
+
+        if (! $fidelityCard || ! $fidelityCard->path || $fidelityCard->extension !== 'png' || ! $fileExistsOnDisk) {
+            $genResponse = $this->printFidelityCard($uuid, $request);
+            if ($genResponse->getStatusCode() >= 400) {
+                return $genResponse;
+            }
+            $fidelityCard = $client->fidelityCard()->latest()->first();
+            $cardDisk = $fidelityCard?->disk ?: config('filesystems.default', 'public');
+        }
+
+        $viewUrl = ($fidelityCard && $fidelityCard->path)
+            ? Storage::disk($cardDisk)->url($fidelityCard->path)
+            : null;
+
+        $downloadUrl = $this->buildFidelityCardDownloadUrl(
+            viewUrl: $viewUrl,
+            fileName: $fidelityCard?->filename ?: 'carte-fidelite.png'
+        );
+
+        $validityDays = (int) ($fidelityCard?->validity ?: $request->input('validity', 30));
+
+        $establishment = $client->establishment;
         $rawPhone = $client->phone ?: $client->second_phone;
         $digits = preg_replace('/\D+/', '', (string) $rawPhone);
+
+        if (strlen($digits) === 9 && preg_match('/^[26]/', $digits)) {
+            $digits = '237' . $digits;
+        }
 
         $clientName = trim((string) ($client->full_name ?: 'Client'));
         $countPrestations = (int) ($client->count_prestations ?? 0);
@@ -540,7 +603,7 @@ class ClientController extends Controller
             . "Nous sommes heureux de vous annoncer qu’après 10 prestations, vous bénéficiez d’une reduction sur vos prestations "
             . "et au bout de 20 prestations, une prestation gratuite.\n\n"
             . "Prestations validées : *{$countPrestations}*\n"
-            . "Carte fidélité (valable *{$validityDays} jours*) : {$fileUrl}\n\n"
+            . ($downloadUrl ? "Télécharger votre carte fidélité (valable *{$validityDays} jours*) : {$downloadUrl}\n\n" : '')
             . "À très bientôt,\n"
             . "{$establishmentName}\n"
             . "Tel: {$establishmentPhone}\n"
@@ -551,11 +614,32 @@ class ClientController extends Controller
             : null;
 
         return response()->json([
-            'url' => $fileUrl,
+            'url' => $viewUrl,
+            'download_url' => $downloadUrl,
             'whatsapp_url' => $waLink,
             'whatsapp_sent' => (bool) $waLink,
             'is_watsapp' => (bool) $client->is_watsapp,
             'card' => $fidelityCard,
         ]);
+    }
+
+    private function buildFidelityCardDownloadUrl(?string $viewUrl, string $fileName): ?string
+    {
+        if (! $viewUrl) {
+            return null;
+        }
+
+        if (str_contains($viewUrl, 'res.cloudinary.com') && str_contains($viewUrl, '/upload/')) {
+            $safeName = preg_replace('/[^A-Za-z0-9._-]/', '_', $fileName) ?: 'carte-fidelite.png';
+
+            return preg_replace(
+                '#/upload/#',
+                '/upload/fl_attachment:' . $safeName . '/',
+                $viewUrl,
+                1
+            );
+        }
+
+        return $viewUrl;
     }
 }
