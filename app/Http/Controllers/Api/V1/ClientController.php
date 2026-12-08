@@ -499,17 +499,26 @@ class ClientController extends Controller
             ], 400);
         }
 
+        $stream = null;
+
         try {
             if (! FileFacade::exists($localFilePath)) {
                 throw new \RuntimeException('Fichier PNG temporaire introuvable : ' . $localFilePath);
             }
 
             $storagePath = 'fidelity-cards/' . $fileName;
+            $stream = fopen($localFilePath, 'rb');
 
-            $stored = Storage::disk($disk)->put(
-                $storagePath,
-                FileFacade::get($localFilePath)
-            );
+            if ($stream === false) {
+                throw new \RuntimeException('Impossible d\'ouvrir le flux PNG : ' . $localFilePath);
+            }
+
+            $stored = Storage::disk($disk)->put($storagePath, $stream);
+
+            if (is_resource($stream)) {
+                fclose($stream);
+                $stream = null;
+            }
 
             if (! $stored) {
                 throw new \RuntimeException('Échec de put sur le disque ' . $disk);
@@ -518,6 +527,9 @@ class ClientController extends Controller
             $uploaded = $storagePath;
             $fileUrl = Storage::disk($disk)->url($uploaded);
         } catch (Throwable $e) {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
             Log::error('Erreur upload carte fidélité sur disque ' . $disk . ' : ' . $e->getMessage());
             if (FileFacade::exists($localFilePath)) {
                 FileFacade::delete($localFilePath);
@@ -561,14 +573,23 @@ class ClientController extends Controller
         $fidelityCard = $client->fidelityCard()->latest()->first();
 
         $cardDisk = $fidelityCard?->disk ?: config('filesystems.default', 'public');
-        $fileExistsOnDisk = $fidelityCard?->path
-            && Storage::disk($cardDisk)->exists($fidelityCard->path);
+        $fileExistsOnDisk = false;
+
+        if ($fidelityCard && $fidelityCard->path) {
+            try {
+                $fileExistsOnDisk = Storage::disk($cardDisk)->exists($fidelityCard->path);
+            } catch (Throwable $e) {
+                Log::warning('Vérification existence carte fidélité impossible sur le disque ' . $cardDisk . ' : ' . $e->getMessage());
+                $fileExistsOnDisk = false;
+            }
+        }
 
         if (! $fidelityCard || ! $fidelityCard->path || $fidelityCard->extension !== 'png' || ! $fileExistsOnDisk) {
             $genResponse = $this->printFidelityCard($uuid, $request);
             if ($genResponse->getStatusCode() >= 400) {
                 return $genResponse;
             }
+
             $fidelityCard = $client->fidelityCard()->latest()->first();
             $cardDisk = $fidelityCard?->disk ?: config('filesystems.default', 'public');
         }
@@ -577,10 +598,12 @@ class ClientController extends Controller
             ? Storage::disk($cardDisk)->url($fidelityCard->path)
             : null;
 
-        $downloadUrl = $this->buildFidelityCardDownloadUrl(
-            viewUrl: $viewUrl,
-            fileName: $fidelityCard?->filename ?: 'carte-fidelite.png'
-        );
+        $downloadUrl = $viewUrl
+            ? $this->buildFidelityCardDownloadUrl(
+                viewUrl: $viewUrl,
+                fileName: $fidelityCard?->filename ?: 'carte-fidelite.png'
+            )
+            : null;
 
         $validityDays = (int) ($fidelityCard?->validity ?: $request->input('validity', 30));
 
@@ -642,4 +665,5 @@ class ClientController extends Controller
 
         return $viewUrl;
     }
+
 }
